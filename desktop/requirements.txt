@@ -1,0 +1,8 @@
+PyQt6
+mutagen
+python-vlc
+yt-dlp
+ytmusicapi
+zeroconf
+ifaddr
+cryptography

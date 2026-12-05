@@ -1,0 +1,257 @@
+package com.pulse.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.pulse.app.AppContainer
+import com.pulse.app.domain.Playlist
+import com.pulse.app.domain.Track
+import com.pulse.app.playback.PlayerState
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** App-wide state shared by every screen: player mirror, favorites, playlists and one-shot messages. */
+class MainViewModel(private val c: AppContainer) : ViewModel() {
+    val player = c.player
+    val playerState: StateFlow<PlayerState> = player.state
+
+    val favoriteIds: StateFlow<Set<String>> =
+        c.library.favoriteIds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val playlists: StateFlow<List<Playlist>> =
+        c.playlists.playlists.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val youtubeEnabled: StateFlow<Boolean> =
+        c.settings.youtubeEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: Flow<String> = merge(_messages.asSharedFlow(), player.errors, c.radioMessages)
+
+    val smart: StateFlow<com.pulse.app.data.prefs.SettingsStore.Smart> =
+        c.settings.smart.stateIn(viewModelScope, SharingStarted.Eagerly, com.pulse.app.data.prefs.SettingsStore.Smart())
+
+    /** Track waiting for a playlist choice (drives the picker sheet). */
+    private val _playlistTarget = MutableStateFlow<Track?>(null)
+    val playlistTarget: StateFlow<Track?> = _playlistTarget.asStateFlow()
+
+    init { player.connect() }
+
+    fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) = player.play(tracks, index, shuffle)
+    /**
+     * Tapping a search result plays THAT track and lets the infinite radio continue from it — not the other 15
+     * versions of the same title that happen to be in the results. Radio off: old behaviour (play the list).
+     */
+    fun playSearchResult(t: Track, results: List<Track>, index: Int) {
+        if (smart.value.autoplay) play(listOf(t), 0) else play(results, index)
+    }
+
+    /** "Nouvelle suite": regenerate the upcoming generated tracks. */
+    /** Album of the playing track, looked up online (title tap in the player). */
+    sealed interface AlbumUi {
+        data class Loading(val title: String) : AlbumUi
+        data class Found(val name: String, val artist: String, val cover: String?, val tracks: List<Track>) : AlbumUi
+        data class Missing(val message: String) : AlbumUi
+    }
+    val onlineAlbum = kotlinx.coroutines.flow.MutableStateFlow<AlbumUi?>(null)
+    fun openAlbumOf(t: Track) {
+        onlineAlbum.value = AlbumUi.Loading(t.title)
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            onlineAlbum.value = try {
+                val hint = if (t.source == com.pulse.app.domain.SourceType.LOCAL) t.album else ""
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.youtube.findAlbum(t.title, t.artist, hint) }
+                if (r == null) AlbumUi.Missing("Album introuvable pour « ${t.title} »") else AlbumUi.Found(r.name, r.artist, r.artworkUri, r.tracks)
+            } catch (e: Exception) {
+                AlbumUi.Missing(e.message ?: "YouTube indisponible")
+            }
+        }
+    }
+
+    val theme: StateFlow<String> = c.settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, "violet")
+    fun setTheme(key: String) { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.settings.setTheme(key) } }
+
+    /** Pre-filled query for the Search tab (artist tap → "search online"). */
+    val searchRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    fun requestSearch(q: String) { searchRequest.value = q }
+
+    fun regenerateRadio() { c.taste.requestReshuffle() }
+
+    fun playNext(t: Track) { player.playNext(t); _messages.tryEmit("« ${t.title} » sera lu ensuite") }
+    fun addToQueue(t: Track) { player.addToQueue(t); _messages.tryEmit("Ajouté à la file d'attente") }
+
+    fun toggleFavorite(t: Track) {
+        val was = t.id in favoriteIds.value
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            c.library.toggleFavorite(t)
+            _messages.tryEmit(if (was) "Retiré des favoris" else "Ajouté aux favoris")
+            if (!was) c.taste.notifyLiked(t)  // a like changes the mood now: the radio re-plans what has not played yet
+        }
+    }
+
+    fun askPlaylist(t: Track) { _playlistTarget.value = t }
+    fun dismissPlaylist() { _playlistTarget.value = null }
+
+    fun addToPlaylist(playlistId: Long, name: String, t: Track) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            c.playlists.addTrack(playlistId, t)
+            _messages.tryEmit("Ajouté à « $name »")
+        }
+        dismissPlaylist()
+    }
+
+    fun createPlaylistAndAdd(name: String, t: Track?) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            val id = c.playlists.create(name)
+            if (t != null) {
+                c.playlists.addTrack(id, t)
+                _messages.tryEmit("Playlist « ${name.trim()} » créée")
+            }
+        }
+        dismissPlaylist()
+    }
+
+    fun importDocuments(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(com.pulse.app.core.safeHandler) { report(c.importer.importDocuments(uris)) }
+    }
+
+    fun scanDevice() {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            runCatching { c.importer.scanDevice() }
+                .onSuccess { report(it) }
+                .onFailure { _messages.tryEmit("Analyse impossible : ${it.message}") }
+        }
+    }
+
+    private fun report(r: com.pulse.app.data.source.ImportResult) {
+        val linked = if (r.relinked > 0) " · ${r.relinked} relié(s) à ta sauvegarde" else ""
+        _messages.tryEmit(
+            when {
+                r.imported == 0 && r.failed == 0 -> "Aucun fichier audio trouvé"
+                r.failed == 0 -> "${r.imported} titre(s) ajouté(s) à la bibliothèque$linked"
+                else -> "${r.imported} ajouté(s), ${r.failed} fichier(s) illisible(s)$linked"
+            },
+        )
+    }
+
+    // -- backup / restore (SAF: no storage permission) ---------------------------------------------------
+    /** Parsed backup waiting for the user's confirmation. */
+    data class PendingRestore(val data: org.json.JSONObject, val preview: com.pulse.app.data.backup.BackupPreview)
+    private val _pendingRestore = MutableStateFlow<PendingRestore?>(null)
+    val pendingRestore: StateFlow<PendingRestore?> = _pendingRestore.asStateFlow()
+
+    fun exportBackup(out: android.net.Uri) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            runCatching {
+                val json = c.backup.export()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    (c.appContext.contentResolver.openOutputStream(out, "wt") ?: error("Écriture impossible")).use { it.write(json.toByteArray()) }
+                }
+            }.onSuccess { _messages.tryEmit("💾 Sauvegarde enregistrée") }
+                .onFailure { _messages.tryEmit("Sauvegarde impossible : ${it.message}") }
+        }
+    }
+
+    fun readBackup(input: android.net.Uri) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            runCatching {
+                val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    (c.appContext.contentResolver.openInputStream(input) ?: error("Lecture impossible")).use { String(it.readBytes()) }
+                }
+                val data = c.backup.parse(raw)
+                PendingRestore(data, c.backup.preview(data))
+            }.onSuccess { _pendingRestore.value = it }
+                .onFailure { _messages.tryEmit(it.message ?: "Fichier illisible") }
+        }
+    }
+
+    fun confirmRestore() {
+        val p = _pendingRestore.value ?: return
+        _pendingRestore.value = null
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            runCatching { c.backup.restore(p.data) }
+                .onSuccess { _messages.tryEmit("♻ " + it.text()) }
+                .onFailure { _messages.tryEmit(it.message ?: "Restauration impossible") }
+        }
+    }
+
+    fun cancelRestore() { _pendingRestore.value = null }
+
+    /** value: 1 = plus comme ça, -1 = pas intéressé, 0 = retirer l'avis. */
+    fun feedback(t: Track, value: Int) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            c.taste.setFeedback(t, value)
+            _messages.tryEmit(when (value) { 1 -> "👍 Noté : plus de titres comme ça"; -1 -> "👎 Noté : ce titre sera évité"; else -> "Avis retiré" })
+        }
+    }
+
+    val headsetLog: StateFlow<List<String>> = c.headsetLog
+
+    // -- PC link (LAN) -------------------------------------------------------------------------------
+    val pairing: StateFlow<com.pulse.app.data.prefs.SettingsStore.Pairing?> =
+        c.settings.pairing.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val syncStatus: StateFlow<String> = c.sync.status
+    val lastSync: StateFlow<Long> = c.settings.syncState.map { it.lastSync }.stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+
+    suspend fun discoverPcs() = com.pulse.app.data.lan.NsdDiscovery.discover(c.appContext, 4000)
+    suspend fun pcHello(host: String, port: Int) = c.lan.hello(host, port)
+
+    /** Picks the announced address that this phone can actually reach (null if none answers). */
+    suspend fun reachableHost(pc: com.pulse.app.data.lan.PcAddress): String? = c.lan.firstReachable(pc.candidates, pc.port)
+
+    /** Step 2 of pairing (the user has verified the fingerprint). Returns an error message or null. */
+    suspend fun pairPc(host: String, port: Int, pinFp: String, code: String): String? = try {
+        val p = c.lan.pair(host, port, pinFp, code, android.os.Build.MODEL ?: "Téléphone")
+        c.settings.savePairing(p)
+        c.sync.schedulePeriodic()
+        c.sync.syncNow("pair")
+        _messages.tryEmit("💻 Lié à ${p.serverName}")
+        null
+    } catch (e: com.pulse.app.core.SourceException) { e.message }
+
+    fun unpairPc() {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            val p = c.settings.pairingNow()
+            if (p != null) runCatching { c.lan.call(p, "POST", "/unpair") }  // best effort: the PC may be off
+            c.settings.clearPairing(); c.sync.cancelPeriodic()
+            _messages.tryEmit("PC délié")
+        }
+    }
+
+    fun syncNowUi() {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            _messages.tryEmit(
+                when (val r = c.sync.syncNow("manual")) {
+                    is com.pulse.app.data.sync.SyncResult.Success -> "🔄 " + (if (r.received.changed || r.pushed.isNotEmpty()) r.received.text() else "Déjà à jour")
+                    com.pulse.app.data.sync.SyncResult.NotPaired -> "Aucun PC lié"
+                    com.pulse.app.data.sync.SyncResult.Unreachable -> "PC injoignable : même Wi-Fi ? Pulse Desktop lancé ?"
+                    is com.pulse.app.data.sync.SyncResult.Failed -> r.message
+                },
+            )
+        }
+    }
+
+    /** "Jouer sur le PC": sends the track to Pulse Desktop. */
+    fun playOnPc(t: Track) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            val p = c.settings.pairingNow() ?: return@launch
+            runCatching {
+                val tr = org.json.JSONObject().put("id", t.id).put("source", t.source.id).put("title", t.title).put("artist", t.artist).put("album", t.album)
+                    .put("durationMs", t.durationMs).put("art", t.artworkUri.orEmpty()).put("uri", t.uri).put("genre", t.genre)
+                c.lan.call(p, "POST", "/play", org.json.JSONObject().put("tracks", org.json.JSONArray().put(tr)).put("index", 0))
+            }.onSuccess { _messages.tryEmit("▶ Lancé sur le PC") }.onFailure { _messages.tryEmit((it as? com.pulse.app.core.SourceException)?.message ?: "PC injoignable") }
+        }
+    }
+
+    fun setSmart(s: com.pulse.app.data.prefs.SettingsStore.Smart) { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.settings.setSmart(s) } }
+
+    fun setYoutubeEnabled(enabled: Boolean) { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.settings.setYoutubeEnabled(enabled) } }
+    fun clearHistory() { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.library.clearHistory(); _messages.tryEmit("Historique effacé") } }
+    fun notify(msg: String) { _messages.tryEmit(msg) }
+}

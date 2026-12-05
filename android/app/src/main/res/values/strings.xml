@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Product name: change here (and applicationId in build.gradle.kts if desired). -->
+    <string name="app_name">Pulse</string>
+    <string name="playback_channel_name">Lecture</string>
+</resources>

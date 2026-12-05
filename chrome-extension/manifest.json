@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Pulse – Ajouter aux favoris",
+  "version": "0.1.0",
+  "description": "Un clic sur YouTube pour ajouter la musique à tes favoris Pulse (app PC).",
+  "permissions": [],
+  "host_permissions": ["http://127.0.0.1:47831/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://www.youtube.com/*"], "js": ["content.js"], "css": ["content.css"], "run_at": "document_idle" }
+  ],
+  "action": { "default_title": "Ajouter à Pulse" },
+  "commands": {
+    "add-to-pulse": { "suggested_key": { "default": "Alt+Shift+P" }, "description": "Ajouter la vidéo courante aux favoris Pulse" }
+  }
+}

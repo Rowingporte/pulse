@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pulse
+Comment=Lecteur musical sans publicité
+Exec=run.sh
+Icon=pulse-desktop
+Categories=AudioVideo;Audio;Player;
+Terminal=false
+StartupWMClass=pulse-desktop
