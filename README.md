@@ -1,24 +1,84 @@
-# Pulse
+<p align="center"><img src="desktop/pulse_desktop/assets/pulse-logo-128.png" alt="Logo Pulse" width="96"></p>
+<h1 align="center">Pulse</h1>
+<p align="center"><b>Ta musique, sans publicité et sans compte.</b><br>Un lecteur pour Android et Linux qui réunit tes fichiers et YouTube, et apprend tes goûts sur ton appareil.</p>
+<p align="center"><a href="../../releases/latest"><b>⬇️ Télécharger la dernière version</b></a></p>
 
-Lecteur musical (fichiers locaux et YouTube) pour Android et Linux. Logiciel libre sous licence GPL v3 (voir `LICENSE`).
+<p align="center">
+  <img src="docs/android-accueil.png" alt="Accueil Android" width="240">
+  <img src="docs/android-recherche.png" alt="Recherche Android" width="240">
+  <img src="docs/android-lecteur.png" alt="Lecteur Android" width="240">
+</p>
 
-## Android (8.0 ou plus)
-Télécharge `pulse.apk` dans la release, ouvre-le sur le téléphone et autorise l'installation.
+## Ce que fait Pulse
 
-## Linux
+### 🎵 Écouter
+- Recherche et lecture YouTube sans publicité ni compte
+- Tes fichiers locaux (MP3, FLAC, AAC, OGG…)
+- Si un titre existe chez toi, ta version locale passe avant celle de YouTube
+- File d'attente, aléatoire, répétition, fondu entre les titres
+- Favoris, playlists, historique
+
+### ♾️ Découvrir
+- **Radio infinie** : quand la file se termine, Pulse enchaîne selon tes goûts du moment
+- Réglage de la part de nouveautés : connu, équilibré ou nouveau
+- 👍 / 👎 pour corriger le tir, et un bouton pour régénérer la suite
+- Mix du jour, découvertes, titres à redécouvrir
+- Les recommandations sont calculées sur ton appareil
+
+### 🎨 À ton goût
+- Deux thèmes : **Violet** et **Noir & blanc**
+- Sauvegarde et restauration en un fichier, compatible entre téléphone et PC
+
+### 📱 + 💻 Téléphone et PC ensemble (même Wi-Fi)
+- Télécommande du PC depuis le téléphone
+- Synchronisation des favoris, playlists et historique
+- Appairage par code, liaison chiffrée
+
+## Les plus de chaque version
+
+| Android | Linux |
+|---|---|
+| Lecture écran éteint, notification média | Pause automatique quand une autre appli joue du son, puis reprise |
+| Boutons du casque : 1 appui lecture/pause, 2 suivant, 3 précédent | Volume baissé pendant les appels |
+| Normalisation ReplayGain des fichiers | Normalisation du volume des fichiers locaux |
+| Import et scan de la musique du téléphone | Touches multimédia, pause au verrouillage ou si le casque se débranche |
+| | Recherche Audius et SoundCloud, liens Bandcamp |
+| | Page album du titre en cours |
+| | Extension Chrome/Brave : ajouter une vidéo YouTube aux favoris |
+
+<p align="center">
+  <img src="docs/pc-violet.png" alt="Pulse sur Linux, thème violet" width="49%">
+  <img src="docs/pc-noir-blanc.png" alt="Pulse sur Linux, thème noir et blanc" width="49%">
+</p>
+
+## Installation
+
+### Android (8.0 ou plus)
+1. Sur le téléphone, ouvre la [dernière release](../../releases/latest) et télécharge `pulse.apk`.
+2. Ouvre le fichier et autorise l'installation depuis ton navigateur.
+
+### Linux (testé sur base Ubuntu)
 ```bash
 sudo apt install vlc python3-venv python3-gi
 ```
-Décompresse `pulse-desktop.tar.gz` à un endroit définitif, puis lance `./install.sh`.
+Télécharge `pulse-desktop.tar.gz`, décompresse-le à son emplacement définitif, puis :
+```bash
+./install.sh
+```
+Pulse apparaît dans le menu des applications.
 
-L'extension Chrome/Brave (dossier `chrome-extension`) se charge via « Charger l'extension non empaquetée ».
+### Extension navigateur (facultative)
+Télécharge le code du dépôt, ouvre `chrome://extensions`, active le mode développeur et charge le dossier `chrome-extension` avec « Charger l'extension non empaquetée ».
 
-## Bon à savoir
-- YouTube n'est pas une API officielle : la lecture peut casser et enfreint probablement leurs conditions d'utilisation. À tes risques.
-- Tes écoutes et favoris restent sur ton appareil. La liaison PC ↔ téléphone est désactivée par défaut sur PC.
+## Vie privée
+Pas de compte, pas de serveur Pulse, pas de statistiques envoyées : favoris, playlists et historique restent sur tes appareils. Les recherches et la musique en ligne passent bien sûr par les services concernés (YouTube, Audius, SoundCloud…). La liaison avec le téléphone est désactivée par défaut sur PC.
 
-## Compiler
-Android : `cd android && ./gradlew assembleRelease` (JDK 17+, SDK 34).
+## À savoir
+- L'accès à YouTube n'est pas officiel. Il enfreint probablement les conditions de YouTube, peut cesser de marcher du jour au lendemain, et certains titres restent indisponibles. À tes risques.
+- Sur PC, un titre YouTube peut mettre quelques secondes à démarrer.
+- Interface en français.
 
-## Bibliothèques principales
-NewPipeExtractor (GPL v3), PyQt6 (GPL v3), mutagen (GPL v2+), python-vlc (LGPL), yt-dlp, ytmusicapi, Media3, Jetpack Compose.
+## Pour les curieux
+Compiler Android (JDK 17+, SDK 34) : `cd android && ./gradlew assembleRelease`.
+
+Pulse est un logiciel libre sous [GPL v3](LICENSE). Il s'appuie sur NewPipeExtractor, Media3, Jetpack Compose, PyQt6, VLC, yt-dlp, ytmusicapi et mutagen.
