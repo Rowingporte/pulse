@@ -27,6 +27,8 @@ def parse_streams(raw_json: str) -> list[Stream]:
     out = []
     for s in json.loads(raw_json):
         p = s.get("properties", {})
+        if str(p.get("media.name", "")).startswith("pulse-multi"):
+            continue
         try:
             pid = int(p.get("application.process.id", 0))
         except (TypeError, ValueError):

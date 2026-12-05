@@ -59,6 +59,8 @@ class AutoRadio(
     /** "Nouvelle suite" also empties the not-yet-queued rest of a long played list. */
     private val clearBacklog: () -> Unit = {},
     private val rng: Random = Random.Default,
+    private val partyActive: () -> Boolean = { false },
+    private val partyReshuffle: () -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) : Player.Listener, ListenListener {
 
@@ -79,7 +81,7 @@ class AutoRadio(
 
     fun detach() { player.removeListener(this) }
 
-    private val enabled get() = smart().autoplay && player.repeatMode == Player.REPEAT_MODE_OFF
+    private val enabled get() = !partyActive() && smart().autoplay && player.repeatMode == Player.REPEAT_MODE_OFF
 
     // -- triggers ------------------------------------------------------------------------------------
     private val playedIds = LinkedHashSet<String>()
@@ -168,6 +170,7 @@ class AutoRadio(
      * thrown away is excluded for a while, other seeds are used and sampling is looser (more exploration).
      */
     suspend fun reshuffleUpcoming() {
+        if (partyActive()) { partyReshuffle(); return }
         if (player.mediaItemCount == 0) return
         if (!smart().autoplay) { _messages.tryEmit("Active la radio ∞ (Réglages) pour générer une nouvelle suite"); return }
         // flush EVERYTHING that has not played yet (list tail, backlog, generated), not only radio tracks
@@ -341,6 +344,7 @@ class AutoRadio(
     }
 
     private suspend fun append(batch: List<Rec>, message: String) {
+        if (partyActive()) return
         var tracks = batch.map { it.track }
         if (smart().preferLocal) tracks = LocalIndex(library.localTracksNow()).substitute(tracks).first
         val have = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()

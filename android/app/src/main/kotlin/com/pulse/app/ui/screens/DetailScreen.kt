@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -146,6 +147,8 @@ fun PlaylistScreen(main: MainViewModel, id: Long, onBack: () -> Unit, bottomPadd
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
         item {
             DetailHeader(p.name, "Playlist · ${p.trackCount} titres", p.coverUri, onBack) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                IconButton(onClick = { sharePlaylist(context, p.name, tracks) }, enabled = tracks.isNotEmpty()) { Icon(Icons.Rounded.Share, "Partager") }
                 IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Renommer") }
                 IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Supprimer") }
             }

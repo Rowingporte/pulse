@@ -25,12 +25,16 @@
 - Mix du jour, découvertes, titres à redécouvrir
 - Les recommandations sont calculées sur ton appareil
 
-### 🎉 Mode soirée (PC)
+### 🎉 Mode soirée (Android et PC)
 - Un QR code s'affiche : tes potes ajoutent des titres depuis le navigateur de leur téléphone, sans rien installer
 - Chacun son tour, et tu peux retirer un titre
 - Sans demande, la suite est tirée des titres de la soirée, pas de tes goûts
 - La playlist de la soirée est gardée et se partage le lendemain (liens, page web)
-- Fonctionne uniquement sur le même Wi-Fi
+- Fonctionne uniquement sur le même Wi-Fi (ou le partage de connexion du téléphone)
+
+### 🔊 Plusieurs enceintes (PC)
+- Jouer en même temps sur plusieurs sorties : casque filaire, écouteurs et enceintes Bluetooth
+- Un volume et un retard réglables par sortie
 
 ### 🎨 À ton goût
 - Deux thèmes : **Violet** et **Noir & blanc**
@@ -92,4 +96,4 @@ Pas de compte, pas de serveur Pulse, pas de statistiques envoyées : favoris, pl
 ## Pour les curieux
 Compiler Android (JDK 17+, SDK 34) : `cd android && ./gradlew assembleRelease`.
 
-Pulse est un logiciel libre sous [GPL v3](LICENSE). Il s'appuie sur NewPipeExtractor, Media3, Jetpack Compose, PyQt6, VLC, yt-dlp, ytmusicapi et mutagen.
+Pulse est un logiciel libre sous [GPL v3](LICENSE). Il s'appuie sur NewPipeExtractor, ZXing, segno, Media3, Jetpack Compose, PyQt6, VLC, yt-dlp, ytmusicapi et mutagen.

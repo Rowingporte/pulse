@@ -124,6 +124,7 @@ fun PulseRoot(main: MainViewModel) {
                         main, onOpenPlaylist = { nav.navigate("playlist/$it") },
                         onOpenLibrary = { nav.navigate(Tab.LIBRARY.route) { launchSingleTop = true } },
                         onOpenRemote = { nav.navigate("remote") },
+                        onOpenParty = { nav.navigate("party") },
                         bottomPadding = bottom,
                     )
                 }
@@ -145,6 +146,7 @@ fun PulseRoot(main: MainViewModel) {
                         bottomPadding = bottom,
                     )
                 }
+                composable("party") { com.pulse.app.ui.screens.PartyScreen(onBack = { nav.popBackStack() }, bottomPadding = bottom) }
                 composable("remote") { com.pulse.app.ui.screens.RemoteScreen(main, onBack = { nav.popBackStack() }) }
                 composable("playlist/{id}", listOf(navArgument("id") { type = NavType.LongType })) { e ->
                     PlaylistScreen(main, e.arguments!!.getLong("id"), onBack = { nav.popBackStack() }, bottomPadding = bottom)

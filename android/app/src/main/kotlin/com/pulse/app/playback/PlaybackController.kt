@@ -193,6 +193,8 @@ class PlaybackController(
         if (from in 0 until it.mediaItemCount && to in 0 until it.mediaItemCount) it.moveMediaItem(from, to)
     }
 
+    suspend fun edit(block: (Player) -> Unit) = withController { block(it) }
+
     private fun withControllerNow(block: (MediaController) -> Unit) {
         val c = controller
         if (c != null) block(c) else { connect(); scope.launch { withController(block) } }

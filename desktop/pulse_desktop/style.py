@@ -68,6 +68,8 @@ QHeaderView::section {{ background: transparent; color: {t.muted}; border: none;
 QPushButton {{ background: {t.high}; border: none; border-radius: {t.r_button}px; padding: 7px 16px; font-weight: 600; }}
 QPushButton:hover {{ background: {t.hover}; }}
 QDialog {{ background: {t.bg}; }}
+QCheckBox::indicator {{ width: 15px; height: 15px; border: 2px solid {t.muted}; border-radius: 4px; }}
+QCheckBox::indicator:checked {{ background: {t.accent}; border-color: {t.accent}; }}
 QPushButton#choice:checked {{ background: {t.accent}; color: {t.on_accent}; }}
 QPushButton#primary {{ background: {t.accent}; color: {t.on_accent}; }}
 QPushButton#primary:hover {{ background: {t.accent_hover}; }}

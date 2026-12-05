@@ -73,4 +73,5 @@ class AppContainer(app: Application) {
     val sync by lazy { com.pulse.app.data.sync.SyncManager(app, appScope, settings, lan, syncEngine, dataChanged) }
     val importer by lazy { LocalImporter(app, database.tracks(), backup::relink) }
     val player by lazy { PlaybackController(app, appScope, library, settings) }
+    val party by lazy { com.pulse.app.party.PartyHost(appContext, appScope, player, library, playlists, youtube) }
 }

@@ -72,6 +72,7 @@ class Player(QObject):
         self._vlc = vlc.Instance("--no-video", "--quiet", *extra)
         self._mp = self._vlc.media_player_new()
         self._token = 0
+        self._output = ""
         use_disk_cache(default_path().parent / "stream-cache.json")
         start_warmers()
         self._resolve_pool = QThreadPool()
@@ -472,6 +473,14 @@ class Player(QObject):
             if t.source != "local":
                 WARMER.want(t.uri, rank)
 
+    def set_output(self, device: str) -> None:
+        self._output = device
+        self._apply_output(force=True)
+
+    def _apply_output(self, force: bool = False) -> None:
+        if self._output or force:
+            self._mp.audio_output_device_set(None, self._output or None)
+
     def _setup_gain(self, t: Track) -> None:
         """Loudness normalisation for local files (tag → cache → background measurement)."""
         self._gain = 1.0
@@ -507,6 +516,8 @@ class Player(QObject):
             media.add_option(":network-caching=300")
         self._mp.set_media(media)
         self._mp.play()
+        if self._output:
+            QTimer.singleShot(150, self._apply_output)
         QTimer.singleShot(3000, lambda tk=token: self._after_remote_start(tk))
         self._loading = True
         self.state_changed.emit(False, True)

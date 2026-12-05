@@ -81,6 +81,8 @@ class PlaybackService : MediaSessionService() {
             this, serviceScope, player, container.taste, container.library, container.settings, container.youtube,
             { smartCfg }, container.radioMessages,
             clearBacklog = { container.player.clearBacklog() },
+            partyActive = { container.party.active },
+            partyReshuffle = { container.party.reshuffle() },
         ).also { it.attach() }
 
         persistence = PlaybackPersistence(

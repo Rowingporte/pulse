@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse · Soirée</title>
+<style>
+body{font:16px system-ui;background:#0B0B12;color:#F4F4F8;margin:0;padding:16px}
+input{width:100%;box-sizing:border-box;font:inherit;padding:12px;border-radius:12px;border:1px solid #333;background:#1E1E2D;color:inherit;margin:6px 0}
+button{font:inherit;border:0;border-radius:12px;padding:10px 14px;background:#8B5CF6;color:#fff}
+li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #222}
+ul{list-style:none;padding:0}small{color:#A3A3B8;display:block}#msg{color:#B69CFF;min-height:1.4em}
+</style>
+<h2>🎉 Ajoute ta musique</h2>
+<input id="name" placeholder="Ton prénom" maxlength="20">
+<input id="q" placeholder="Titre ou artiste" enterkeyhint="search">
+<button id="go">Chercher</button>
+<p id="msg"></p><ul id="results"></ul><h3>En cours</h3><ul id="now"></ul><h3>À venir</h3><ul id="queue"></ul>
+<script>
+const $=id=>document.getElementById(id), base=location.pathname.replace(/\/$/,'');
+let me=''; try{me=localStorage.me||'';$('name').value=localStorage.name||''}catch(e){}
+if(!me){me=Math.random().toString(36).slice(2,10);try{localStorage.me=me}catch(e){}}
+function row(title,sub,button){const li=document.createElement('li'),d=document.createElement('div'),s=document.createElement('small');
+d.textContent=title;s.textContent=sub;d.appendChild(s);li.appendChild(d);if(button)li.appendChild(button);return li}
+async function search(){const q=$('q').value.trim();if(!q)return;$('msg').textContent='Recherche…';
+const r=await (await fetch(base+'/api/search?q='+encodeURIComponent(q))).json();$('msg').textContent=r.error||'';
+$('results').replaceChildren(...(r.tracks||[]).map(t=>{const b=document.createElement('button');b.textContent='Ajouter';
+b.onclick=async()=>{const name=$('name').value.trim()||'Invité';try{localStorage.name=name}catch(e){}
+const a=await (await fetch(base+'/api/add',{method:'POST',body:JSON.stringify({id:t.id,me:me,name:name})})).json();
+$('msg').textContent=a.error||'Ajouté !';if(!a.error){$('results').replaceChildren();$('q').value=''}refresh()};
+return row(t.title,t.artist,b)}))}
+async function refresh(){try{const s=await (await fetch(base+'/api/state')).json();
+$('now').replaceChildren(...(s.now?[row(s.now.title,s.now.artist)]:[]));
+$('queue').replaceChildren(...s.queue.map(x=>row(x.title,x.artist+' · '+x.by)))}catch(e){$('msg').textContent='La soirée est terminée ou le Wi-Fi a changé.'}}
+$('go').onclick=search;$('q').onkeydown=e=>{if(e.key==='Enter')search()};refresh();setInterval(refresh,5000);
+</script>

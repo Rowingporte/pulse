@@ -300,6 +300,7 @@ class MainWindow(QMainWindow):
         self.db = db
         self.player = Player(db, self)
         self.party = None
+        self.multi = None
         self.covers = Covers()
         self.view = ("library", None)  # (kind, arg)
         self.tracks: list[Track] = []
@@ -550,6 +551,9 @@ class MainWindow(QMainWindow):
         party = QListWidgetItem("★  Soirée")
         party.setData(Qt.ItemDataRole.UserRole, ("party", None))
         self.sidebar.addItem(party)
+        speakers = QListWidgetItem("♫  Enceintes")
+        speakers.setData(Qt.ItemDataRole.UserRole, ("speakers", None))
+        self.sidebar.addItem(speakers)
         st = QListWidgetItem("⚙  Réglages")
         st.setData(Qt.ItemDataRole.UserRole, ("settings", None))
         self.sidebar.addItem(st)
@@ -566,6 +570,9 @@ class MainWindow(QMainWindow):
             self._new_playlist()
         elif kind == "party":
             self._party_dialog()
+            self._select_sidebar(self.view[0])
+        elif kind == "speakers":
+            self._speakers_dialog()
             self._select_sidebar(self.view[0])
         elif kind == "settings":
             self._settings_dialog()
@@ -1086,6 +1093,8 @@ class MainWindow(QMainWindow):
             self.ext.stop()
             if self.party:
                 self.party.stop()
+            if self.multi:
+                self.multi.stop()
         except Exception:
             pass
         super().closeEvent(e)
@@ -1141,6 +1150,13 @@ class MainWindow(QMainWindow):
         for t in self.db.favorites()[:60]:
             if t.source != "local":
                 WARMER.want(t.uri, 6)
+
+    def _speakers_dialog(self):
+        from .speakers import SINK, MultiOutput, SpeakersDialog
+        if self.multi is None:
+            self.multi = MultiOutput(self)
+            self.multi.changed.connect(lambda on: self.player.set_output(SINK if on else ""))
+        SpeakersDialog(self.multi, self.db, self).show()
 
     def _party_dialog(self):
         from .party import PartyDialog, PartyServer

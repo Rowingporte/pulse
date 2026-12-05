@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -124,7 +125,7 @@ data class RecoState(
 )
 
 @Composable
-fun HomeScreen(main: MainViewModel, onOpenPlaylist: (Long) -> Unit, onOpenLibrary: () -> Unit, onOpenRemote: () -> Unit, bottomPadding: androidx.compose.ui.unit.Dp) {
+fun HomeScreen(main: MainViewModel, onOpenPlaylist: (Long) -> Unit, onOpenLibrary: () -> Unit, onOpenRemote: () -> Unit, onOpenParty: () -> Unit, bottomPadding: androidx.compose.ui.unit.Dp) {
     val vm = containerViewModel { HomeViewModel(it) }
     val refreshing by vm.refreshing.collectAsState()
     val recent by vm.recent.collectAsState()
@@ -161,6 +162,7 @@ fun HomeScreen(main: MainViewModel, onOpenPlaylist: (Long) -> Unit, onOpenLibrar
                 if (main.pairing.collectAsState().value != null) {
                     IconButton(onClick = onOpenRemote) { Icon(Icons.Rounded.Computer, "Télécommande du PC") }
                 }
+                IconButton(onClick = onOpenParty) { Icon(Icons.Rounded.Celebration, "Soirée") }
                 IconButton(onClick = { settings = true }) { Icon(Icons.Rounded.Settings, "Réglages") }
             }
         }
