@@ -53,7 +53,14 @@ class AppContainer(app: Application) {
 
     /** Catalogue connectors. Add new official-API providers here. */
     val youtube: YouTubeSource by lazy { YouTubeSource(okHttp) }
-    val remoteSources: List<MusicSource> by lazy { listOf(youtube, com.pulse.app.data.source.BandcampSource(youtube)) }
+    val remoteSources: List<MusicSource> by lazy {
+        listOf(
+            youtube,
+            com.pulse.app.data.source.BandcampSource(youtube),
+            com.pulse.app.data.source.SoundCloudSource(youtube, java.io.File(appContext.cacheDir, "soundcloud")),
+            com.pulse.app.data.source.AudiusSource(okHttp),
+        )
+    }
 
     /** Emitted after likes / playlist edits / opinions; the sync manager debounces it (~15 s) before one short sync. */
     val dataChanged = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)

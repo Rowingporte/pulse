@@ -144,7 +144,7 @@ class SearchRepository(
     /** Every remote source: YouTube first, Bandcamp after. A source that fails only counts as an error when nothing at all was found. */
     suspend fun searchRemoteAll(q: String): Resource<List<Track>> {
         val link = q.trim().startsWith("http")
-        val ordered = remoteSources.filter { !link || it.type != SourceType.YOUTUBE }
+        val ordered = remoteSources.filter { it.searchable }.filter { !link || it.type != SourceType.YOUTUBE }
         val results = ordered.map { src -> src to searchRemote(q, src.type) }
         val ok = results.mapNotNull { (_, r) -> (r as? Resource.Success)?.data }
         if (ok.isEmpty()) return results.firstNotNullOfOrNull { (_, r) -> r as? Resource.Failure } ?: Resource.Success(emptyList())

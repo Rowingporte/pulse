@@ -33,7 +33,7 @@ fun MediaItem.toTrack(): Track {
     val m = mediaMetadata
     return Track(
         id = mediaId,
-        source = when { mediaId.startsWith("yt:") -> SourceType.YOUTUBE; mediaId.startsWith("bc:") -> SourceType.BANDCAMP; else -> SourceType.LOCAL },
+        source = when { mediaId.startsWith("yt:") -> SourceType.YOUTUBE; mediaId.startsWith("bc:") -> SourceType.BANDCAMP; mediaId.startsWith("sc:") -> SourceType.SOUNDCLOUD; mediaId.startsWith("au:") -> SourceType.AUDIUS; else -> SourceType.LOCAL },
         title = m.title?.toString().orEmpty(),
         artist = m.artist?.toString().orEmpty(),
         album = m.albumTitle?.toString().orEmpty(),

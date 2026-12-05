@@ -11,6 +11,8 @@ import com.pulse.app.domain.Track
 interface MusicSource {
     val type: SourceType
 
+    val searchable: Boolean get() = true
+
     /** @throws com.pulse.app.core.SourceException on network / availability problems. */
     suspend fun search(query: String): List<Track>
 

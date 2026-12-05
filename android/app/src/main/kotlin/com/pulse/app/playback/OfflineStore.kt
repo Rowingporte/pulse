@@ -63,7 +63,9 @@ class OfflineStore(
         folder.mkdirs()
         val part = File(folder, name(url) + ".part")
         try {
-            part.outputStream().use { out ->
+            if (stream.startsWith("file:")) {
+                File(java.net.URI(stream)).copyTo(part, overwrite = true)
+            } else part.outputStream().use { out ->
                 var offset = 0L
                 var total = Long.MAX_VALUE
                 while (offset < total) {

@@ -5,7 +5,9 @@ import java.security.MessageDigest
 enum class SourceType(val id: String, val label: String) {
     LOCAL("local", "Local"),
     YOUTUBE("youtube", "YouTube"),
-    BANDCAMP("bandcamp", "Bandcamp");
+    BANDCAMP("bandcamp", "Bandcamp"),
+    SOUNDCLOUD("soundcloud", "SoundCloud"),
+    AUDIUS("audius", "Audius");
 
     companion object {
         fun fromId(id: String): SourceType = entries.firstOrNull { it.id == id } ?: LOCAL
