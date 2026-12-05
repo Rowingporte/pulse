@@ -126,7 +126,7 @@ fun TrackRow(
                 if (track.source != SourceType.LOCAL) {
                     val saved = main.isOffline(track)
                     DropdownMenuItem(
-                        text = { Text(if (saved) "Supprimer le téléchargement" else "⤓ Disponible hors connexion") },
+                        text = { Text(if (saved) "Supprimer le téléchargement" else "⤓ Télécharger") },
                         onClick = { menu = false; if (saved) main.removeOffline(track) else main.downloadOffline(listOf(track)) },
                     )
                 }

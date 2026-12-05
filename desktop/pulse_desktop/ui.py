@@ -919,7 +919,7 @@ class MainWindow(QMainWindow):
             if offline.path_for(t.uri):
                 m.addAction("Supprimer le téléchargement", lambda: offline.remove(t.uri))
             else:
-                m.addAction("⤓ Rendre disponible hors connexion", lambda: self.downloads.add([t]))
+                m.addAction("⤓ Télécharger", lambda: self.downloads.add([t]))
         if self.view[0] in ("favorites", "playlist"):
             m.addAction("⤓ Télécharger toute la liste", lambda: self.downloads.add(list(self.tracks)))
         sub = m.addMenu("Ajouter à une playlist")
