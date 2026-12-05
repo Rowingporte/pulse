@@ -1,5 +1,7 @@
 package com.pulse.app.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +46,7 @@ val LocalOpenArtist = androidx.compose.runtime.staticCompositionLocalOf<((String
 
 data class MenuAction(val label: String, val onClick: () -> Unit)
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     track: Track,
@@ -59,11 +62,16 @@ fun TrackRow(
     onClick: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val selection = LocalSelection.current
+    val tap = { if (selection?.active == true) selection.toggle(track) else onClick() }
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier.fillMaxWidth()
+            .background(if (selection?.contains(track) == true) PulseColors.Violet.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(onClick = tap, onLongClick = selection?.let { s -> { s.toggle(track) } }).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (selection?.active == true) androidx.compose.material3.Checkbox(checked = selection.contains(track), onCheckedChange = { selection.toggle(track) })
         Artwork(track.artworkUri, 52.dp)
         Column(Modifier.weight(1f)) {
             Text(

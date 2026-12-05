@@ -61,6 +61,7 @@ fun MiniPlayer(state: PlayerState, main: MainViewModel, onOpen: () -> Unit, modi
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (track.source != com.pulse.app.domain.SourceType.LOCAL) DownloadButton(track, main)
             if (state.isBuffering) {
                 Box(Modifier.padding(12.dp)) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = PulseColors.Violet) }
             } else {

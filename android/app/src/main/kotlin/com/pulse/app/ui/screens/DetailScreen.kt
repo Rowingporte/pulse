@@ -104,7 +104,11 @@ fun ArtistScreen(main: MainViewModel, artist: String, onBack: () -> Unit, bottom
 private fun CollectionBody(main: MainViewModel, title: String, kind: String, tracks: List<Track>, onBack: () -> Unit, bottomPadding: Dp, onSearchOnline: (() -> Unit)? = null) {
     val player by main.playerState.collectAsState()
     val favIds by main.favoriteIds.collectAsState()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
+    val selection = com.pulse.app.ui.components.rememberSelection(title)
+    androidx.compose.runtime.CompositionLocalProvider(com.pulse.app.ui.components.LocalSelection provides selection) {
+    Column(Modifier.fillMaxSize()) {
+    if (selection.active) Column(Modifier.statusBarsPadding()) { com.pulse.app.ui.components.SelectionBar(selection, tracks, main) }
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
         item { DetailHeader(title, "$kind · ${tracks.size} titres", tracks.firstOrNull { it.artworkUri != null }?.artworkUri, onBack) {
             if (onSearchOnline != null) androidx.compose.material3.TextButton(onClick = onSearchOnline) { Text("Chercher en ligne") }
         } }
@@ -112,6 +116,8 @@ private fun CollectionBody(main: MainViewModel, title: String, kind: String, tra
         itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
             TrackRow(t, main, player.current?.id == t.id, t.id in favIds) { main.play(tracks, i) }
         }
+    }
+    }
     }
 }
 
@@ -144,7 +150,13 @@ fun PlaylistScreen(main: MainViewModel, id: Long, onBack: () -> Unit, bottomPadd
         return
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
+    val selection = com.pulse.app.ui.components.rememberSelection(id)
+    androidx.compose.runtime.CompositionLocalProvider(com.pulse.app.ui.components.LocalSelection provides selection) {
+    Column(Modifier.fillMaxSize()) {
+    if (selection.active) Column(Modifier.statusBarsPadding()) {
+        com.pulse.app.ui.components.SelectionBar(selection, tracks, main, removeLabel = "Retirer", onRemove = { list -> list.forEach { vm.remove(it) } })
+    }
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
         item {
             DetailHeader(p.name, "Playlist · ${p.trackCount} titres", p.coverUri, onBack) {
                 val context = androidx.compose.ui.platform.LocalContext.current
@@ -173,6 +185,8 @@ fun PlaylistScreen(main: MainViewModel, id: Long, onBack: () -> Unit, bottomPadd
                 }
             }
         }
+    }
+    }
     }
     if (renaming) NameDialog("Renommer la playlist", p.name, "Renommer", { renaming = false }) { renaming = false; vm.rename(it) }
     if (deleting) ConfirmDialog("Supprimer la playlist ?", "« ${p.name} » sera supprimée (les titres restent dans votre bibliothèque).", "Supprimer", { deleting = false }) {

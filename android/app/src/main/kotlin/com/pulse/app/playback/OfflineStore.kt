@@ -7,6 +7,10 @@ import com.pulse.app.domain.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,37 +28,66 @@ class OfflineStore(
     private val client: OkHttpClient,
     private val sources: () -> List<MusicSource>,
     private val messages: MutableSharedFlow<String>,
+    private val remember: suspend (List<Track>) -> Unit,
+    private val known: suspend () -> List<Track>,
 ) {
-    private val pending = ConcurrentHashMap.newKeySet<String>()
+    data class State(val pending: List<Track> = emptyList(), val running: String? = null, val percent: Int = 0, val revision: Int = 0)
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+    private val cancelled = ConcurrentHashMap.newKeySet<String>()
     private val oneAtATime = Mutex()
+
+    suspend fun saved(): List<Track> = known().filter { t -> sources().any { it.handles(t.uri) } && fileFor(t.uri) != null }
+
+    fun isPending(url: String) = _state.value.pending.any { it.uri == url }
+
+    fun cancel(url: String) {
+        cancelled.add(url)
+        _state.update { s -> s.copy(pending = s.pending.filterNot { it.uri == url }) }
+    }
 
     fun fileFor(url: String): File? = File(folder, name(url)).takeIf { it.length() > 0 }
 
-    fun remove(url: String) {
-        File(folder, name(url)).delete()
-        messages.tryEmit("Téléchargement supprimé")
+    fun remove(url: String) = removeAll(listOf(url))
+
+    fun removeAll(urls: List<String>) {
+        urls.forEach { File(folder, name(it)).delete() }
+        _state.update { it.copy(revision = it.revision + 1) }
+        messages.tryEmit(if (urls.size == 1) "Téléchargement supprimé" else "${urls.size} téléchargements supprimés")
     }
 
     fun download(tracks: List<Track>) {
-        val wanted = tracks.filter { t -> sources().any { it.handles(t.uri) } && fileFor(t.uri) == null && pending.add(t.uri) }
+        val wanted = tracks.distinctBy { it.uri }
+            .filter { t -> sources().any { it.handles(t.uri) } && fileFor(t.uri) == null && !isPending(t.uri) }
         if (wanted.isEmpty()) {
-            messages.tryEmit("Déjà disponible hors connexion")
+            messages.tryEmit("Déjà téléchargé ou en cours")
             return
         }
+        wanted.forEach { cancelled.remove(it.uri) }
+        _state.update { it.copy(pending = it.pending + wanted) }
         messages.tryEmit("⤓ ${wanted.size} titre(s) à télécharger")
         scope.launch(Dispatchers.IO) {
+            remember(wanted)
+            var done = 0
             var failed = 0
             wanted.forEach { track ->
                 oneAtATime.withLock {
-                    runCatching { fetch(track.uri) }.onFailure {
-                        failed++
-                        Plog.w("offline download failed for ${track.uri}", it)
-                    }
+                    if (!isPending(track.uri)) return@withLock
+                    _state.update { it.copy(running = track.uri, percent = 0) }
+                    runCatching { fetch(track.uri) }
+                        .onSuccess { done++ }
+                        .onFailure {
+                            if (track.uri !in cancelled) {
+                                failed++
+                                Plog.w("offline download failed for ${track.uri}", it)
+                            }
+                        }
+                    _state.update { s -> s.copy(pending = s.pending.filterNot { it.uri == track.uri }, running = null, percent = 0, revision = s.revision + 1) }
                 }
-                pending.remove(track.uri)
             }
             val tail = if (failed > 0) ", $failed échec(s)" else ""
-            messages.emit("Hors connexion : ${wanted.size - failed} titre(s) téléchargé(s)$tail")
+            if (done + failed > 0) messages.emit("Hors connexion : $done titre(s) téléchargé(s)$tail")
         }
     }
 
@@ -78,9 +111,11 @@ class OfflineStore(
                         val copied = response.body!!.byteStream().copyTo(out)
                         if (copied == 0L) throw IOException("réponse vide")
                         offset += copied
+                        if (url in cancelled) throw IOException("annulé")
                         total = if (response.code == 206) {
                             response.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: throw IOException("taille inconnue")
                         } else offset
+                        _state.update { it.copy(percent = (offset * 100 / total.coerceAtLeast(1)).toInt().coerceIn(0, 100)) }
                     }
                 }
             }

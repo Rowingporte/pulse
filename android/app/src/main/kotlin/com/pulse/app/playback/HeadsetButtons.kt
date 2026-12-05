@@ -7,6 +7,10 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.pulse.app.core.Plog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +34,20 @@ class HeadsetButtons(
     private val ensureNext: suspend () -> Boolean,
     private val log: MutableStateFlow<List<String>>,
     private val clickWindowMs: Long = CLICK_WINDOW_MS,
+    private val onDownload: () -> Unit = {},
 ) : MediaSession.Callback {
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+        MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(DOWNLOAD).build())
+            .build()
+
+    override fun onCustomCommand(
+        session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: android.os.Bundle,
+    ): ListenableFuture<SessionResult> {
+        if (customCommand == DOWNLOAD) onDownload()
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var clicks = 0
     private val resolve = Runnable { val n = clicks; clicks = 0; onClicks(n) }
@@ -83,6 +100,7 @@ class HeadsetButtons(
 
     companion object {
         const val CLICK_WINDOW_MS = 450L
+        val DOWNLOAD = SessionCommand("com.pulse.app.DOWNLOAD", android.os.Bundle.EMPTY)
         const val SEEK_MS = 15_000L
         private val HANDLED = setOf(
             KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,

@@ -143,7 +143,7 @@ class Covers(QObject):
 
 
 SOURCE_LABELS = {"youtube": "YouTube", "local": "Local", "bandcamp": "Bandcamp", "web": "Web", "audius": "Audius", "soundcloud": "SoundCloud"}
-LIST_VIEWS = ("favorites", "library", "playlist", "history")
+LIST_VIEWS = ("favorites", "library", "playlist", "history", "downloads")
 COLS = ["", "Titre", "Artiste", "Album", "Source", "Durée", "Pourquoi", "", ""]   # last two: ♥ and ⏭ quick actions (search results)
 
 
@@ -404,12 +404,14 @@ class MainWindow(QMainWindow):
         info.addWidget(self.now_artist)
         info.addStretch(1)
         self.btn_fav = QPushButton("♡", objectName="icon")
+        self.btn_dl = QPushButton("⤓", objectName="icon")
         self.btn_dislike = QPushButton("👎", objectName="icon")
         self.btn_dislike.setToolTip("Je n'aime pas : passe au suivant et évite ce genre de titres")
         bl.addWidget(self.cover)
         bl.addLayout(info)
         bl.addWidget(self.btn_dislike)
         bl.addWidget(self.btn_fav)
+        bl.addWidget(self.btn_dl)
 
         mid = QVBoxLayout()
         ctl = QHBoxLayout()
@@ -494,6 +496,7 @@ class MainWindow(QMainWindow):
         self.b_shuffle.clicked.connect(lambda on: p.set_shuffle(on))
         self.b_repeat.clicked.connect(p.cycle_repeat)
         self.btn_fav.clicked.connect(self._toggle_fav_current)
+        self.btn_dl.clicked.connect(lambda: self._download([self.player.queue.current] if self.player.queue.current else []))
         self.btn_dislike.clicked.connect(self._dislike_current)
         self.b_queue.toggled.connect(self.dock.setVisible)
         self.vol.valueChanged.connect(p.set_volume)
@@ -509,6 +512,8 @@ class MainWindow(QMainWindow):
         p.notice.connect(lambda m: self.statusBar().showMessage(m, 8000))
         self.downloads = offline.Downloads(self)
         self.downloads.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self._downloading = 0
+        self.downloads.changed.connect(self._on_downloads)
         self._wire_system()
         self.radio = AutoRadio(self.db, self.player, parent=self)
         self.radio.changed.connect(lambda m: self.statusBar().showMessage(m, 6000))
@@ -534,7 +539,7 @@ class MainWindow(QMainWindow):
         keep = self.view
         self.sidebar.blockSignals(True)
         self.sidebar.clear()
-        for label, kind in (("🏠  Accueil", "home"), ("📚  Bibliothèque", "library"), ("♥  Favoris", "favorites"),
+        for label, kind in (("🏠  Accueil", "home"), ("📚  Bibliothèque", "library"), ("♥  Favoris", "favorites"), ("⤓  Téléchargés", "downloads"),
                             ("🕘  Historique", "history"),
                             ("✦  Découvertes", "discover"), ("♻  À redécouvrir", "rediscover")):
             it = QListWidgetItem(label)
@@ -590,6 +595,7 @@ class MainWindow(QMainWindow):
         self.btn_import.setVisible(kind == "library")
         self.btn_refresh_disc.setVisible(kind in ("home", "discover"))
         self.table.set_reorderable(kind == "playlist")
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
@@ -607,6 +613,11 @@ class MainWindow(QMainWindow):
             self.tracks = self.db.favorites()
             self.subtitle.setText(f"{len(self.tracks)} titres")
             self.empty_msg = "Pas encore de favoris.\nClic droit sur un titre → Ajouter aux favoris (ou ♡ dans le lecteur)."
+        elif kind == "downloads":
+            self.title.setText("Téléchargés")
+            self.tracks = [t for t in self.db.all_tracks() if t.source != "local" and offline.path_for(t.uri)]
+            self.subtitle.setText(self._downloads_subtitle(len(self.tracks)))
+            self.empty_msg = "Aucun titre téléchargé.\nClic droit sur un titre → Télécharger."
         elif kind == "history":
             self.title.setText("Historique")
             self.tracks = self.db.history()
@@ -903,6 +914,20 @@ class MainWindow(QMainWindow):
             return
         t = self.tracks[row]
         m = QMenu(self)
+        picked = sorted({i.row() for i in self.table.selectionModel().selectedRows()})
+        if len(picked) > 1 and row in picked:
+            many = [self.tracks[r] for r in picked if r < len(self.tracks) and self.tracks[r].source != "local"]
+            saved = [x for x in many if offline.path_for(x.uri)]
+            m.addAction(f"⤓ Télécharger ({len(many) - len(saved)})", lambda: self._download(many)).setEnabled(len(many) > len(saved))
+            m.addAction(f"Supprimer les téléchargements ({len(saved)})", lambda: self._delete_downloads(saved)).setEnabled(bool(saved))
+            kind, arg = self.view
+            chosen = [self.tracks[r] for r in picked if r < len(self.tracks)]
+            if kind == "favorites":
+                m.addAction(f"Retirer des favoris ({len(chosen)})", lambda: [self._toggle_fav(x) for x in chosen if self.db.is_favorite(x.id)])
+            if kind == "playlist":
+                m.addAction(f"Retirer de la playlist ({len(chosen)})", lambda: ([self.db.remove_from_playlist(arg, x.id) for x in chosen], self.show_view(kind, arg), self.refresh_sidebar()))
+            m.exec(pos)
+            return
         m.addAction("▶ Lire", lambda: self._play_row(row))
         m.addAction("Lire ensuite", lambda: self.player.add(t, next_=True))
         m.addAction("Ajouter à la file d'attente", lambda: self.player.add(t))
@@ -917,11 +942,11 @@ class MainWindow(QMainWindow):
                 m.addAction(f"Cet artiste dans cette liste", lambda: self._filter_here(t.artist))
         if t.source != "local":
             if offline.path_for(t.uri):
-                m.addAction("Supprimer le téléchargement", lambda: offline.remove(t.uri))
+                m.addAction("Supprimer le téléchargement", lambda: self._delete_downloads([t]))
             else:
-                m.addAction("⤓ Télécharger", lambda: self.downloads.add([t]))
+                m.addAction("⤓ Télécharger", lambda: self._download([t]))
         if self.view[0] in ("favorites", "playlist"):
-            m.addAction("⤓ Télécharger toute la liste", lambda: self.downloads.add(list(self.tracks)))
+            m.addAction("⤓ Télécharger toute la liste", lambda: self._download(list(self.tracks)))
         sub = m.addMenu("Ajouter à une playlist")
         for pid, name, _n in self.db.playlists():
             sub.addAction(name, lambda p=pid: self._add_to_playlist(p, t))
@@ -966,6 +991,7 @@ class MainWindow(QMainWindow):
         if kind != "playlist":
             return
         menu = QMenu(self)
+        menu.addAction("⤓ Télécharger la playlist", lambda: self._download(self.db.playlist_tracks(pid)))
         menu.addAction("Partager…", lambda: self._share_playlist(pid))
         menu.addAction("Renommer…", lambda: self._rename_playlist(pid))
         menu.addAction("Supprimer…", lambda: self._delete_playlist(pid))
@@ -1020,7 +1046,46 @@ class MainWindow(QMainWindow):
             self._toggle_fav(self.player.queue.current)
 
     # -- player events --------------------------------------------------------------------------
+    def _download(self, tracks: list[Track]):
+        remote = [t for t in tracks if t.source != "local"]
+        if not remote:
+            self.statusBar().showMessage("Ce titre est déjà sur l'ordinateur", 4000)
+            return
+        self.db.remember(remote)
+        self.downloads.add(remote)
+
+    def _downloads_subtitle(self, count: int) -> str:
+        status = self.downloads.status()
+        return f"{count} titres" + (f"\n{status}" if status else " — Ctrl ou Maj + clic pour en sélectionner plusieurs")
+
+    def _delete_downloads(self, tracks: list[Track]):
+        for t in tracks:
+            offline.remove(t.uri)
+        self.statusBar().showMessage(f"{len(tracks)} téléchargement(s) supprimé(s)", 4000)
+        self._on_downloads(refresh=True)
+
+    def _on_downloads(self, refresh: bool = False):
+        remaining = len(self.downloads.pending)
+        refresh = refresh or remaining != self._downloading
+        self._downloading = remaining
+        if self.view[0] == "downloads":
+            if refresh:
+                self.show_view("downloads")
+            else:
+                self.subtitle.setText(self._downloads_subtitle(len(self.tracks)))
+        self._sync_download_button(self.player.queue.current)
+
+    def _sync_download_button(self, t: Track | None):
+        self.btn_dl.setVisible(bool(t) and t.source != "local")
+        if not t or t.source == "local":
+            return
+        saved = bool(offline.path_for(t.uri))
+        self.btn_dl.setText("✓" if saved else "…" if t.uri in self.downloads.pending else "⤓")
+        self.btn_dl.setEnabled(not saved and t.uri not in self.downloads.pending)
+        self.btn_dl.setToolTip("Téléchargé" if saved else "Télécharger")
+
     def _on_track(self, t: Track | None):
+        self._sync_download_button(t)
         if not t:
             self.now_title.setText("Rien en lecture")
             self.now_artist.setText("")

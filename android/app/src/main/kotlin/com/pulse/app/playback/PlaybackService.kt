@@ -12,6 +12,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -19,6 +20,9 @@ import com.pulse.app.MainActivity
 import com.pulse.app.PulseApp
 import com.pulse.app.R
 import com.pulse.app.core.Plog
+import com.pulse.app.domain.SourceType
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
@@ -64,8 +68,16 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val buttons = HeadsetButtons(player, serviceScope, { autoRadio?.ensureNext() ?: false }, container.headsetLog)
+        val buttons = HeadsetButtons(player, serviceScope, { autoRadio?.ensureNext() ?: false }, container.headsetLog, onDownload = {
+            player.currentMediaItem?.let { container.offline.download(listOf(it.toTrack())) }
+        })
         session = MediaSession.Builder(this, player).setSessionActivity(activityIntent).setCallback(buttons).build()
+
+        val showButton = { updateDownloadButton(player, container.offline) }
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = showButton()
+        })
+        serviceScope.launch { container.offline.state.map { it.revision to it.pending.size }.distinctUntilChanged().collect { showButton() } }
 
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this)
@@ -92,6 +104,21 @@ class PlaybackService : MediaSessionService() {
             it.attach()
             container.appScope.launch { runCatching { it.restore() }.onFailure { e -> Plog.w("restore failed", e) } }
         }
+    }
+
+    private fun updateDownloadButton(player: Player, offline: OfflineStore) {
+        val track = player.currentMediaItem?.toTrack()
+        val buttons = if (track == null || track.source == SourceType.LOCAL) {
+            emptyList()
+        } else {
+            val (icon, label) = when {
+                offline.fileFor(track.uri) != null -> R.drawable.ic_downloaded to "Téléchargé"
+                offline.isPending(track.uri) -> R.drawable.ic_downloading to "Téléchargement en cours"
+                else -> R.drawable.ic_download to "Télécharger"
+            }
+            listOf(CommandButton.Builder().setDisplayName(label).setIconResId(icon).setSessionCommand(HeadsetButtons.DOWNLOAD).build())
+        }
+        session?.setCustomLayout(buttons)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

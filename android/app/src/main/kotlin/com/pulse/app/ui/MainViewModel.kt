@@ -197,6 +197,14 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
 
     fun removeOffline(t: Track) = c.offline.remove(t.uri)
 
+    fun removeOffline(tracks: List<Track>) = c.offline.removeAll(tracks.map { it.uri })
+
+    fun cancelOffline(t: Track) = c.offline.cancel(t.uri)
+
+    val offlineState = c.offline.state
+
+    suspend fun offlineTracks(): List<Track> = c.offline.saved()
+
     val headsetLog: StateFlow<List<String>> = c.headsetLog
 
     // -- PC link (LAN) -------------------------------------------------------------------------------

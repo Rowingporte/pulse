@@ -73,7 +73,8 @@ class AppContainer(app: Application) {
     val headsetLog = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
     val radioMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
     val offline by lazy {
-        com.pulse.app.playback.OfflineStore(java.io.File(appContext.filesDir, "offline"), appScope, okHttp, { remoteSources }, radioMessages)
+        com.pulse.app.playback.OfflineStore(java.io.File(appContext.filesDir, "offline"), appScope, okHttp, { remoteSources }, radioMessages,
+            remember = { library.remember(it) }, known = { database.tracks().all().map { it.toTrack() } })
     }
     val playlists by lazy { PlaylistRepository(database, onChange = notifyChanged) }
     val search by lazy { SearchRepository(database, remoteSources) }

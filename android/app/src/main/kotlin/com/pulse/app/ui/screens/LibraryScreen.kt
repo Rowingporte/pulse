@@ -83,6 +83,7 @@ private enum class LibTab(val label: String, val icon: ImageVector) {
     PLAYLISTS("Playlists", Icons.Rounded.PlaylistPlay),
     LOCAL("Fichiers locaux", Icons.Rounded.FolderOpen),
     HISTORY("Historique", Icons.Rounded.History),
+    DOWNLOADS("Téléchargés", Icons.Rounded.History),
 }
 
 @Composable
@@ -105,6 +106,9 @@ fun LibraryScreen(
     val lists by vm.playlists.collectAsState()
     val localTracks by vm.local.collectAsState()
     val hist by vm.history.collectAsState()
+    val downloads by main.offlineState.collectAsState()
+    val saved by androidx.compose.runtime.produceState(emptyList<Track>(), downloads.revision) { value = main.offlineTracks() }
+    val selection = com.pulse.app.ui.components.rememberSelection(tabName)
     var creating by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(tab) { filter = "" }
@@ -112,6 +116,15 @@ fun LibraryScreen(
     fun List<Track>.f() = if (words.isEmpty()) this else filter { t -> val h = "${t.title} ${t.artist} ${t.album}".lowercase(); words.all { it in h } }
     fun <T> List<T>.g(text: (T) -> String) = if (words.isEmpty()) this else filter { x -> val h = text(x).lowercase(); words.all { it in h } }
 
+    val selectable = when (tab) {
+        LibTab.FAVORITES -> favs.f()
+        LibTab.DOWNLOADS -> saved.f()
+        LibTab.LOCAL -> localTracks.f()
+        else -> emptyList()
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.pulse.app.ui.components.LocalSelection provides selection.takeIf { selectable.isNotEmpty() },
+    ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().padding(top = 12.dp)) {
             Text("Bibliothèque", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -130,8 +143,14 @@ fun LibraryScreen(
             )
         }
 
+        com.pulse.app.ui.components.SelectionBar(
+            selection, selectable, main,
+            removeLabel = if (tab == LibTab.FAVORITES) "Retirer" else null,
+            onRemove = { list -> list.forEach { main.toggleFavorite(it) } },
+        )
         LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding + 16.dp)) {
             when (tab) {
+                LibTab.DOWNLOADS -> downloadsSection(main, downloads, saved.f(), player.current?.id, favIds)
                 LibTab.FAVORITES -> {
                     val list = favs.f()
                     if (list.isEmpty()) item {
@@ -196,6 +215,7 @@ fun LibraryScreen(
             }
         }
     }
+    }
     if (creating) NameDialog("Nouvelle playlist", "", "Créer", { creating = false }) { creating = false; vm.createPlaylist(it) }
 }
 
@@ -210,7 +230,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedKeyed(
 }
 
 @Composable
-fun PlayAllBar(tracks: List<Track>, main: MainViewModel) {
+fun PlayAllBar(tracks: List<Track>, main: MainViewModel, offerDownload: Boolean = true) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { main.play(tracks, 0) }) {
             Icon(Icons.Rounded.PlayArrow, null); Text("Lire")
@@ -218,8 +238,8 @@ fun PlayAllBar(tracks: List<Track>, main: MainViewModel) {
         OutlinedButton(onClick = { main.play(tracks, 0, shuffle = true) }) {
             Icon(Icons.Rounded.Shuffle, null); Text("Aléatoire")
         }
-        if (tracks.any { it.source != com.pulse.app.domain.SourceType.LOCAL }) {
-            OutlinedButton(onClick = { main.downloadOffline(tracks) }) { Text("⤓") }
+        if (offerDownload && tracks.any { it.source != com.pulse.app.domain.SourceType.LOCAL }) {
+            OutlinedButton(onClick = { main.downloadOffline(tracks) }) { Text("⤓ Tout") }
         }
     }
 }
