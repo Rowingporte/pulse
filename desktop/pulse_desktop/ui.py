@@ -299,6 +299,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.db = db
         self.player = Player(db, self)
+        self.party = None
         self.covers = Covers()
         self.view = ("library", None)  # (kind, arg)
         self.tracks: list[Track] = []
@@ -433,7 +434,7 @@ class MainWindow(QMainWindow):
         bl.addLayout(mid, 4)
 
         self.b_auto = QPushButton("∞", objectName="icon", checkable=True)
-        self.b_flush = QPushButton("🔄", objectName="icon")
+        self.b_flush = QPushButton("⟳", objectName="icon")
         self.b_flush.setToolTip("Nouvelle suite : régénère les prochains titres (autres graines, rien de déjà proposé)")
         self.b_auto.setToolTip("Radio infinie : génère la suite d'après ton goût du moment")
         self.b_queue = QPushButton("☰", objectName="icon", checkable=True)
@@ -450,7 +451,7 @@ class MainWindow(QMainWindow):
 
         # queue dock
         self.queue_list = QListWidget(objectName="queue")
-        self.btn_new_tail = QPushButton("🔄 Nouvelle suite")
+        self.btn_new_tail = QPushButton("⟳ Nouvelle suite")
         queue_box = QWidget()
         qbl = QVBoxLayout(queue_box)
         qbl.setContentsMargins(0, 0, 0, 0)
@@ -468,6 +469,8 @@ class MainWindow(QMainWindow):
     def _wire(self):
         p = self.player
         self.sidebar.currentItemChanged.connect(self._on_sidebar)
+        self.sidebar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.sidebar.customContextMenuRequested.connect(self._sidebar_menu)
         self.table.activated_row.connect(self._play_row)
         self.table.menu_requested.connect(self._row_menu)
         self.table.artist_clicked.connect(self._artist_clicked)
@@ -530,7 +533,7 @@ class MainWindow(QMainWindow):
         self.sidebar.clear()
         for label, kind in (("🏠  Accueil", "home"), ("📚  Bibliothèque", "library"), ("♥  Favoris", "favorites"),
                             ("🕘  Historique", "history"),
-                            ("🔎  Découvertes", "discover"), ("♻  À redécouvrir", "rediscover")):
+                            ("✦  Découvertes", "discover"), ("♻  À redécouvrir", "rediscover")):
             it = QListWidgetItem(label)
             it.setData(Qt.ItemDataRole.UserRole, (kind, None))
             self.sidebar.addItem(it)
@@ -544,6 +547,9 @@ class MainWindow(QMainWindow):
             it = QListWidgetItem(f"♫  {name}  ({n})")
             it.setData(Qt.ItemDataRole.UserRole, ("playlist", pid))
             self.sidebar.addItem(it)
+        party = QListWidgetItem("★  Soirée")
+        party.setData(Qt.ItemDataRole.UserRole, ("party", None))
+        self.sidebar.addItem(party)
         st = QListWidgetItem("⚙  Réglages")
         st.setData(Qt.ItemDataRole.UserRole, ("settings", None))
         self.sidebar.addItem(st)
@@ -558,6 +564,9 @@ class MainWindow(QMainWindow):
         kind, arg = cur.data(Qt.ItemDataRole.UserRole) or (None, None)
         if kind == "new_playlist":
             self._new_playlist()
+        elif kind == "party":
+            self._party_dialog()
+            self._select_sidebar(self.view[0])
         elif kind == "settings":
             self._settings_dialog()
             self._select_sidebar(self.view[0])
@@ -910,6 +919,7 @@ class MainWindow(QMainWindow):
             m.addAction("Descendre", lambda: self._move(arg, row, row + 1)).setEnabled(unfiltered and row < len(self.tracks) - 1)
             m.addAction("Retirer de la playlist", lambda: (self.db.remove_from_playlist(arg, t.id), self.show_view(kind, arg), self.refresh_sidebar()))
             m.addSeparator()
+            m.addAction("Partager la playlist…", lambda: self._share_playlist(arg))
             m.addAction("Renommer la playlist…", lambda: self._rename_playlist(arg))
             m.addAction("Supprimer la playlist…", lambda: self._delete_playlist(arg))
         if kind == "library":
@@ -934,12 +944,30 @@ class MainWindow(QMainWindow):
             self.refresh_sidebar()
             self.show_view("playlist", pid)
 
+    def _sidebar_menu(self, pos):
+        item = self.sidebar.itemAt(pos)
+        kind, pid = (item.data(Qt.ItemDataRole.UserRole) if item else None) or (None, None)
+        if kind != "playlist":
+            return
+        menu = QMenu(self)
+        menu.addAction("Partager…", lambda: self._share_playlist(pid))
+        menu.addAction("Renommer…", lambda: self._rename_playlist(pid))
+        menu.addAction("Supprimer…", lambda: self._delete_playlist(pid))
+        menu.exec(self.sidebar.viewport().mapToGlobal(pos))
+
     def _delete_playlist(self, pid):
+        if self.party and self.party.running and self.party.playlist_id == pid:
+            self.statusBar().showMessage("Termine la soirée avant de supprimer sa playlist", 6000)
+            return
         if QMessageBox.question(self, "Supprimer", "Supprimer cette playlist ? (les titres restent dans la bibliothèque)") == QMessageBox.StandardButton.Yes:
+            viewing = self.view == ("playlist", pid)
             self.db.delete_playlist(pid)
+            if viewing:
+                self.view = ("library", None)
             self.refresh_sidebar()
-            self.show_view("library")
-            self._select_sidebar("library")
+            if viewing:
+                self.show_view("library")
+                self._select_sidebar("library")
 
     def _toggle_auto(self, on: bool):
         self.db.set("autoplay", "1" if on else "0")
@@ -1045,7 +1073,10 @@ class MainWindow(QMainWindow):
     def _remove_queue_item(self):
         it = self.queue_list.currentItem()
         if it is not None and it.data(Qt.ItemDataRole.UserRole) is not None:
-            self.player.remove(it.data(Qt.ItemDataRole.UserRole))
+            index = it.data(Qt.ItemDataRole.UserRole)
+            if self.party and 0 <= index < len(self.player.queue.tracks):
+                self.party.requests.remove(self.player.queue.tracks[index].id)
+            self.player.remove(index)
 
     def closeEvent(self, e):
         self.player.save_position()
@@ -1053,6 +1084,8 @@ class MainWindow(QMainWindow):
         try:
             self.lan.stop()
             self.ext.stop()
+            if self.party:
+                self.party.stop()
         except Exception:
             pass
         super().closeEvent(e)
@@ -1088,7 +1121,7 @@ class MainWindow(QMainWindow):
         b.start()
         self.lan = LanServer(self.db, self.player, self)
         self.lan.synced.connect(self._on_phone_sync)
-        self.lan.paired.connect(lambda n: self.statusBar().showMessage(f"📱 {n} est maintenant lié à ce PC", 8000))
+        self.lan.paired.connect(lambda n: self.statusBar().showMessage(f"☎ {n} est maintenant lié à ce PC", 8000))
         if self._flag("lan_enabled", "0"):
             self.lan.start()
         self.ext = ExtBridge(self.db, self)  # Chrome extension: ♥ from youtube.com
@@ -1108,6 +1141,23 @@ class MainWindow(QMainWindow):
         for t in self.db.favorites()[:60]:
             if t.source != "local":
                 WARMER.want(t.uri, 6)
+
+    def _party_dialog(self):
+        from .party import PartyDialog, PartyServer
+        if self.party is None:
+            self.party = PartyServer(self.db, self.player, self, radio=self.radio)
+            self.party.changed.connect(self.refresh_sidebar)
+        try:
+            self.party.start()
+        except OSError as e:
+            self.statusBar().showMessage(f"Soirée impossible : {e}", 8000)
+            return
+        PartyDialog(self.party, self).show()
+
+    def _share_playlist(self, pid):
+        from .party import share_dialog
+        name = next((n for i, n, _c in self.db.playlists() if i == pid), "Playlist")
+        share_dialog(self, name, self.db.playlist_tracks(pid)).open()
 
     def _show_welcome(self):
         from .onboarding import Onboarding
@@ -1199,14 +1249,14 @@ class MainWindow(QMainWindow):
         lan_box.setChecked(self._flag("lan_enabled", "0"))
         boxes["lan_enabled"] = lan_box
         form.addRow(lan_box)
-        b_pair = QPushButton("📱 Lier un téléphone…")
+        b_pair = QPushButton("☎ Lier un téléphone…")
         b_pair.clicked.connect(lambda: self._pair_dialog(d))
         form.addRow("Téléphone", b_pair)
         b_welcome = QPushButton("Revoir l'accueil")
         b_welcome.clicked.connect(lambda: (d.reject(), self._show_welcome()))
         form.addRow("Première configuration", b_welcome)
         row = QHBoxLayout()
-        b_save = QPushButton("💾 Sauvegarder…")
+        b_save = QPushButton("⤓ Sauvegarder…")
         b_restore = QPushButton("♻ Restaurer…")
         b_save.setToolTip("Exporte favoris, playlists, avis, historique et réglages dans un fichier JSON")
         b_restore.setToolTip("Réimporte une sauvegarde (fusion : rien n'est supprimé)")
@@ -1261,7 +1311,7 @@ class MainWindow(QMainWindow):
                 self.subtitle.setText(f"Mix du jour — d'après {prof.total_plays} écoutes (durée, skips, favoris, playlists, heure)")
             self.empty_msg = "Importe de la musique ou écoutes-en : les suggestions apparaîtront ici."
         elif kind == "discover":
-            self.title.setText("🔎 Découvertes")
+            self.title.setText("✦ Découvertes")
             recs = R.diversify(dis, 40)
             self.subtitle.setText("Nouveautés pour toi : radios YouTube lancées depuis tes artistes préférés" if recs else "Recherche de découvertes…")
             self.empty_msg = ("Écoute quelques titres : les découvertes se basent sur tes artistes préférés." if prof.total_plays < 8
@@ -1314,7 +1364,7 @@ class MainWindow(QMainWindow):
         job.sig.done.connect(self._on_discovery)
         self.btn_refresh_disc.setEnabled(False)
         self.btn_refresh_disc.setText("Recherche…")
-        self.statusBar().showMessage("🔎 Recherche de découvertes… (une à deux minutes)", 90000)
+        self.statusBar().showMessage("✦ Recherche de découvertes… (une à deux minutes)", 90000)
         jobs.start(job)
 
     def _on_discovery(self, res, err):
@@ -1331,7 +1381,7 @@ class MainWindow(QMainWindow):
         for tid, vid in new_map.items():
             self.db.set_yt_id(tid, vid)
         self.db.save_discoveries([(r.track, r.reason, r.score) for r in recs[:60]])
-        self.statusBar().showMessage(f"🔎 {len(recs)} découverte(s) prête(s)", 5000)
+        self.statusBar().showMessage(f"✦ {len(recs)} découverte(s) prête(s)", 5000)
         if self.view[0] in ("home", "discover"):
             self.show_view(*self.view)
 
@@ -1364,7 +1414,7 @@ class MainWindow(QMainWindow):
         except OSError as e:
             QMessageBox.warning(parent, "Sauvegarde", f"Écriture impossible : {e}")
             return
-        self.statusBar().showMessage(f"💾 Sauvegarde enregistrée : {path}", 8000)
+        self.statusBar().showMessage(f"⤓ Sauvegarde enregistrée : {path}", 8000)
 
     def _restore_backup(self, parent):
         path, _ = QFileDialog.getOpenFileName(parent, "Restaurer une sauvegarde", str(Path.home()), "Sauvegarde Pulse (*.json)")
@@ -1427,7 +1477,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(QLabel(f"<span style='color:#A3A3B8'>Adresse (si la détection automatique échoue) : {addrs}<br>Le code expire dans 5 minutes et ne sert qu'une fois.</span>"))
         peers = QListWidget()
         for did, name in self.lan.peers():
-            it = QListWidgetItem(f"📱 {name}")
+            it = QListWidgetItem(f"☎ {name}")
             it.setData(Qt.ItemDataRole.UserRole, did)
             peers.addItem(it)
         lay.addWidget(QLabel("Appareils liés :"))
@@ -1447,5 +1497,5 @@ class MainWindow(QMainWindow):
         self.refresh_sidebar()
         if self.view[0] != "search":
             self.show_view(*self.view)
-        self.statusBar().showMessage("📱 Synchronisé avec le téléphone : " + summary.text(), 6000)
+        self.statusBar().showMessage("☎ Synchronisé avec le téléphone : " + summary.text(), 6000)
 

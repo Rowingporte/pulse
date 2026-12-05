@@ -131,6 +131,7 @@ class AutoRadio(QObject):
         self.planner = RadioPlanner(self.rng)
         self.planner.import_state(db.get("radio_suggested", "[]"))
         self._inputs_cache: tuple[float, tuple] | None = None
+        self.party = None
         player.need_more.connect(self.on_need_more)
         player.track_changed.connect(lambda _t: self._on_track())
         player.skipped.connect(self._on_skip)
@@ -139,10 +140,13 @@ class AutoRadio(QObject):
     # -- switches ----------------------------------------------------------------------------
     @property
     def enabled(self) -> bool:
-        return self.db.get("autoplay", "1") == "1" and self.player.queue.repeat == REPEAT_OFF
+        return self.party is None and self.db.get("autoplay", "1") == "1" and self.player.queue.repeat == REPEAT_OFF
 
     # -- triggers ----------------------------------------------------------------------------
     def on_need_more(self, urgent: bool) -> None:
+        if self.party:
+            self.party.fill(urgent)
+            return
         if not self.enabled or not self.player.queue.tracks:
             return
         if urgent:  # the queue is empty *now*: instant library batch so playback never stops
@@ -160,6 +164,8 @@ class AutoRadio(QObject):
 
     def ensure_next(self) -> bool:
         """A "next" with nothing queued generates a track first (never a dead button)."""
+        if self.party and self.player.remaining() == 0:
+            self.party.fill()
         if self.player.remaining() > 0:
             return True
         if not self.enabled or not self.player.queue.tracks:
@@ -185,6 +191,9 @@ class AutoRadio(QObject):
     def reshuffle(self) -> None:
         """"Nouvelle suite": replace the generated upcoming tracks by a genuinely different list (what was just thrown away
         stays out, other seeds, looser sampling)."""
+        if self.party:
+            self.party.reshuffle()
+            return
         if not self.player.queue.tracks:
             return
         if self.db.get("autoplay", "1") != "1":
@@ -196,7 +205,7 @@ class AutoRadio(QObject):
         self._plays_since_replan, self._last_replan = 0, time.time()
         batch = self._plan(self._cached_radio_recs(None), temperature=1.0)
         if batch:
-            self._append(batch, f"🔄 Nouvelle suite : {len(batch)} titres")
+            self._append(batch, f"⟳ Nouvelle suite : {len(batch)} titres")
         self._start_radio(self._seeds(None))
 
     def _on_skip(self, _track) -> None:
@@ -306,6 +315,9 @@ class AutoRadio(QObject):
         jobs.start(job)
 
     def _on_radio(self, gen: int, radios: dict, new_ids: dict) -> None:
+        if self.party:
+            self._busy = False
+            return
         self._busy = False
         pending, self._pending = self._pending, None
         if pending:

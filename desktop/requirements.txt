@@ -6,3 +6,4 @@ ytmusicapi
 zeroconf
 ifaddr
 cryptography
+segno

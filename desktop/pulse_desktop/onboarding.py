@@ -31,11 +31,11 @@ class Onboarding(QDialog):
             b.clicked.connect(lambda _c=False, k=key: self._set_theme(k))
             themes.append(b)
         self.pages.addWidget(self._page("Choisis ton thème", "L'aperçu s'applique tout de suite.", themes))
-        folder = QPushButton("📁 Ajouter un dossier de musique…")
+        folder = QPushButton("＋ Ajouter un dossier de musique…")
         folder.clicked.connect(lambda: window._import_dir())
         self.pages.addWidget(self._page("Ta musique", "Si tu as des fichiers audio sur ce PC, ajoute leur dossier. "
                                         "Sinon, passe : la recherche YouTube marche sans rien importer.", [folder]))
-        pair = QPushButton("📱 Lier un téléphone…")
+        pair = QPushButton("☎ Lier un téléphone…")
         pair.clicked.connect(lambda: window._pair_dialog(self))
         self.pages.addWidget(self._page("PC et téléphone", "Installe Pulse sur ton téléphone, connecte-le au même Wi-Fi, puis lie-les pour "
                                         "télécommander ce PC et synchroniser favoris, playlists et historique.\n\n"

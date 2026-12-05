@@ -25,6 +25,13 @@
 - Mix du jour, découvertes, titres à redécouvrir
 - Les recommandations sont calculées sur ton appareil
 
+### 🎉 Mode soirée (PC)
+- Un QR code s'affiche : tes potes ajoutent des titres depuis le navigateur de leur téléphone, sans rien installer
+- Chacun son tour, et tu peux retirer un titre
+- Sans demande, la suite est tirée des titres de la soirée, pas de tes goûts
+- La playlist de la soirée est gardée et se partage le lendemain (liens, page web)
+- Fonctionne uniquement sur le même Wi-Fi
+
 ### 🎨 À ton goût
 - Deux thèmes : **Violet** et **Noir & blanc**
 - Sauvegarde et restauration en un fichier, compatible entre téléphone et PC
@@ -66,6 +73,9 @@ Télécharge `pulse-desktop.tar.gz`, décompresse-le à son emplacement définit
 ./install.sh
 ```
 Pulse apparaît dans le menu des applications.
+
+### Mettre à jour
+Android : installe le nouvel APK par-dessus l'ancien, sans désinstaller. Linux : remplace le dossier `pulse-desktop` puis relance `./install.sh`. Tes favoris et playlists sont conservés.
 
 ### Extension navigateur (facultative)
 Télécharge le code du dépôt, ouvre `chrome://extensions`, active le mode développeur et charge le dossier `chrome-extension` avec « Charger l'extension non empaquetée ».
