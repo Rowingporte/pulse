@@ -1109,6 +1109,10 @@ class MainWindow(QMainWindow):
             if t.source != "local":
                 WARMER.want(t.uri, 6)
 
+    def _show_welcome(self):
+        from .onboarding import Onboarding
+        QTimer.singleShot(0, lambda: Onboarding(self).open())
+
     def apply_theme(self, key: str):
         t = style.set_current(key)
         self.setStyleSheet(qss(t))
@@ -1198,6 +1202,9 @@ class MainWindow(QMainWindow):
         b_pair = QPushButton("📱 Lier un téléphone…")
         b_pair.clicked.connect(lambda: self._pair_dialog(d))
         form.addRow("Téléphone", b_pair)
+        b_welcome = QPushButton("Revoir l'accueil")
+        b_welcome.clicked.connect(lambda: (d.reject(), self._show_welcome()))
+        form.addRow("Première configuration", b_welcome)
         row = QHBoxLayout()
         b_save = QPushButton("💾 Sauvegarder…")
         b_restore = QPushButton("♻ Restaurer…")

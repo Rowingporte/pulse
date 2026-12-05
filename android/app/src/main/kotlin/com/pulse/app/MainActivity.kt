@@ -22,6 +22,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pulse.app.ui.MainViewModel
 import com.pulse.app.ui.nav.PulseRoot
 import com.pulse.app.ui.theme.PulseTheme
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.pulse.app.ui.screens.OnboardingScreen
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,10 +43,25 @@ class MainActivity : ComponentActivity() {
             PulseTheme {
                 val main: MainViewModel = viewModel(factory = viewModelFactory { initializer { MainViewModel(container) } })
                 NotificationPermissionOnFirstPlay(main)
-                PulseRoot(main)
+                val onboarded by remember { onboardedState(container) }.collectAsState(initial = null)
+                val scope = rememberCoroutineScope()
+                when (onboarded) {
+                    true -> PulseRoot(main)
+                    false -> OnboardingScreen(main) { scope.launch { container.settings.setOnboarded() } }
+                    null -> Unit
+                }
             }
         }
     }
+}
+
+private fun onboardedState(container: AppContainer): Flow<Boolean> = flow {
+    if (!container.settings.onboarded.first() &&
+        (container.library.favoriteTracks.first().isNotEmpty() || container.library.recentTracks(1).first().isNotEmpty())
+    ) {
+        container.settings.setOnboarded()
+    }
+    emitAll(container.settings.onboarded)
 }
 
 /** The media notification needs POST_NOTIFICATIONS on Android 13+: ask once, when music actually starts. */

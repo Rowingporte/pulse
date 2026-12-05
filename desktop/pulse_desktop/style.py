@@ -67,6 +67,8 @@ QTableWidget::item:selected {{ background: {t.high}; }}
 QHeaderView::section {{ background: transparent; color: {t.muted}; border: none; padding: 6px 8px; font-weight: 600; }}
 QPushButton {{ background: {t.high}; border: none; border-radius: {t.r_button}px; padding: 7px 16px; font-weight: 600; }}
 QPushButton:hover {{ background: {t.hover}; }}
+QDialog {{ background: {t.bg}; }}
+QPushButton#choice:checked {{ background: {t.accent}; color: {t.on_accent}; }}
 QPushButton#primary {{ background: {t.accent}; color: {t.on_accent}; }}
 QPushButton#primary:hover {{ background: {t.accent_hover}; }}
 QPushButton#icon {{ background: transparent; padding: 4px 8px; font-size: 18px; border-radius: {t.r_input}px; }}

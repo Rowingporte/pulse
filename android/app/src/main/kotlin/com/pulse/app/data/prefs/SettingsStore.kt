@@ -30,6 +30,7 @@ class SettingsStore(private val context: Context) {
         val preferLocal = booleanPreferencesKey("prefer_local")
         val novelty = intPreferencesKey("novelty")
         val theme = androidx.datastore.preferences.core.stringPreferencesKey("theme")
+        val onboarded = booleanPreferencesKey("onboarded")
         val pending = androidx.datastore.preferences.core.stringPreferencesKey("pending_relink")
         val deviceId = androidx.datastore.preferences.core.stringPreferencesKey("device_id")
         val radioState = androidx.datastore.preferences.core.stringPreferencesKey("radio_suggested")
@@ -139,6 +140,12 @@ class SettingsStore(private val context: Context) {
     val youtubeEnabled: Flow<Boolean> = context.dataStore.data.map { it[K.youtube] ?: true }.distinctUntilChanged()
 
     val theme: Flow<String> = context.dataStore.data.map { it[K.theme] ?: "violet" }.distinctUntilChanged()
+
+    val onboarded: Flow<Boolean> = context.dataStore.data.map { it[K.onboarded] ?: false }.distinctUntilChanged()
+
+    suspend fun setOnboarded() {
+        context.dataStore.edit { it[K.onboarded] = true }
+    }
 
     suspend fun setTheme(key: String) {
         context.dataStore.edit { it[K.theme] = key }

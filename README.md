@@ -77,6 +77,7 @@ Pas de compte, pas de serveur Pulse, pas de statistiques envoyées : favoris, pl
 - L'accès à YouTube n'est pas officiel. Il enfreint probablement les conditions de YouTube, peut cesser de marcher du jour au lendemain, et certains titres restent indisponibles. À tes risques.
 - Sur PC, un titre YouTube peut mettre quelques secondes à démarrer.
 - Interface en français.
+- Au premier lancement, un accueil propose le thème, l’import de ta musique et la liaison téléphone ↔ PC.
 
 ## Pour les curieux
 Compiler Android (JDK 17+, SDK 34) : `cd android && ./gradlew assembleRelease`.
