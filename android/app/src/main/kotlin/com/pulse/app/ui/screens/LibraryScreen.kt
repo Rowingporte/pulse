@@ -218,5 +218,8 @@ fun PlayAllBar(tracks: List<Track>, main: MainViewModel) {
         OutlinedButton(onClick = { main.play(tracks, 0, shuffle = true) }) {
             Icon(Icons.Rounded.Shuffle, null); Text("Aléatoire")
         }
+        if (tracks.any { it.source != com.pulse.app.domain.SourceType.LOCAL }) {
+            OutlinedButton(onClick = { main.downloadOffline(tracks) }) { Text("⤓") }
+        }
     }
 }

@@ -8,7 +8,7 @@ from pathlib import Path
 import vlc
 from PyQt6.QtCore import QObject, QRunnable, QThreadPool, QTimer, pyqtSignal
 
-from . import jobs
+from . import jobs, offline
 from .db import Database
 from .dedupe import LocalIndex
 from .loudness import gain_for_lufs, measure_lufs, replaygain_tag
@@ -451,6 +451,8 @@ class Player(QObject):
             self._check_low()
             err = "" if Path(t.uri).is_file() else "fichier introuvable (déplacé ou supprimé ?)"
             self._load(self._token, t.uri, err)
+        elif saved := offline.path_for(t.uri):
+            self._load(self._token, str(saved), "")
         else:
             self._loading = True
             self.state_changed.emit(False, True)
@@ -470,7 +472,7 @@ class Player(QObject):
             return
         upcoming = [q.tracks[i] for i in q._order[q._order.index(q.index) + 1:][:count]]
         for rank, t in enumerate(upcoming):
-            if t.source != "local":
+            if t.source != "local" and not offline.path_for(t.uri):
                 WARMER.want(t.uri, rank)
 
     def set_output(self, device: str) -> None:
@@ -553,6 +555,7 @@ class Player(QObject):
             if cur and cur.source != "local" and self._retried_token != self._token:
                 self._retried_token = self._token
                 forget_stream_url(cur.uri)
+                offline.remove(cur.uri)
                 self._start_current(keep_retry=True)
                 return
             self._fail("lecture impossible" if st == vlc.State.Error else "format non pris en charge ou flux invalide")

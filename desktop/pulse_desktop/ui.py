@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, Q
                              QMessageBox, QPushButton, QSlider, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
                              QFrame)
 
-from . import ASSETS, APP_NAME, app_icon
+from . import ASSETS, APP_NAME, app_icon, offline
 from .dbusbridge import Bridge
 from .dedupe import LocalIndex
 from . import backup as BK
@@ -507,6 +507,8 @@ class MainWindow(QMainWindow):
         p.modes_changed.connect(self._on_modes)
         p.error.connect(lambda m: self.statusBar().showMessage(m, 6000))
         p.notice.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.downloads = offline.Downloads(self)
+        self.downloads.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
         self._wire_system()
         self.radio = AutoRadio(self.db, self.player, parent=self)
         self.radio.changed.connect(lambda m: self.statusBar().showMessage(m, 6000))
@@ -913,6 +915,13 @@ class MainWindow(QMainWindow):
             m.addAction(f"Chercher « {t.artist} » (local + YouTube)", lambda: self._search_online(t.artist))
             if self.view[0] in LIST_VIEWS:
                 m.addAction(f"Cet artiste dans cette liste", lambda: self._filter_here(t.artist))
+        if t.source != "local":
+            if offline.path_for(t.uri):
+                m.addAction("Supprimer le téléchargement", lambda: offline.remove(t.uri))
+            else:
+                m.addAction("⤓ Rendre disponible hors connexion", lambda: self.downloads.add([t]))
+        if self.view[0] in ("favorites", "playlist"):
+            m.addAction("⤓ Télécharger toute la liste", lambda: self.downloads.add(list(self.tracks)))
         sub = m.addMenu("Ajouter à une playlist")
         for pid, name, _n in self.db.playlists():
             sub.addAction(name, lambda p=pid: self._add_to_playlist(p, t))

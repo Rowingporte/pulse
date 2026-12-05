@@ -65,6 +65,9 @@ class AppContainer(app: Application) {
     /** Last media-button events received (diagnostics shown in Réglages → Casque). */
     val headsetLog = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
     val radioMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val offline by lazy {
+        com.pulse.app.playback.OfflineStore(java.io.File(appContext.filesDir, "offline"), appScope, okHttp, { remoteSources }, radioMessages)
+    }
     val playlists by lazy { PlaylistRepository(database, onChange = notifyChanged) }
     val search by lazy { SearchRepository(database, remoteSources) }
     val backup by lazy { com.pulse.app.data.backup.BackupManager(database, settings) }

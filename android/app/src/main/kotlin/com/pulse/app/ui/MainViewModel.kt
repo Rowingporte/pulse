@@ -191,6 +191,12 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    fun downloadOffline(tracks: List<Track>) = c.offline.download(tracks)
+
+    fun isOffline(t: Track) = c.offline.fileFor(t.uri) != null
+
+    fun removeOffline(t: Track) = c.offline.remove(t.uri)
+
     val headsetLog: StateFlow<List<String>> = c.headsetLog
 
     // -- PC link (LAN) -------------------------------------------------------------------------------

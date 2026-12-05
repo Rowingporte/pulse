@@ -16,6 +16,7 @@
 - Tes fichiers locaux (MP3, FLAC, AAC, OGG…)
 - Si un titre existe chez toi, ta version locale passe avant celle de YouTube
 - File d'attente, aléatoire, répétition, fondu entre les titres
+- Hors connexion : télécharge un titre ou une liste, à la demande (Android et PC)
 - Favoris, playlists, historique
 
 ### ♾️ Découvrir

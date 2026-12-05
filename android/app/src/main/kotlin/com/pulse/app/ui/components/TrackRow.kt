@@ -123,6 +123,13 @@ fun TrackRow(
                 if (main.pairing.collectAsState().value != null) {
                     DropdownMenuItem(text = { Text("💻 Jouer sur le PC") }, onClick = { menu = false; main.playOnPc(track) })
                 }
+                if (track.source != SourceType.LOCAL) {
+                    val saved = main.isOffline(track)
+                    DropdownMenuItem(
+                        text = { Text(if (saved) "Supprimer le téléchargement" else "⤓ Disponible hors connexion") },
+                        onClick = { menu = false; if (saved) main.removeOffline(track) else main.downloadOffline(listOf(track)) },
+                    )
+                }
                 DropdownMenuItem(text = { Text("👍 Plus comme ça") }, onClick = { menu = false; main.feedback(track, 1) })
                 DropdownMenuItem(text = { Text("👎 Pas intéressé") }, onClick = { menu = false; main.feedback(track, -1) })
                 extraMenu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { menu = false; a.onClick() }) }

@@ -11,9 +11,10 @@ import com.pulse.app.data.source.MusicSource
  * Turns a remote track's canonical web URL into a fresh audio stream URL right when the player opens it,
  * so queues and playlists never store expiring links. Local content:// / file:// URIs pass through.
  */
-class StreamResolver(private val sources: List<MusicSource>) : ResolvingDataSource.Resolver {
+class StreamResolver(private val sources: List<MusicSource>, private val offline: OfflineStore) : ResolvingDataSource.Resolver {
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         val original = dataSpec.uri.toString()
+        offline.fileFor(original)?.let { return dataSpec.withUri(Uri.fromFile(it)) }
         val source = sources.firstOrNull { it.handles(original) } ?: return dataSpec
         // SourceException is an IOException: the player reports it as a source error instead of crashing.
         return dataSpec.withUri(Uri.parse(source.resolveStreamUrl(original)))

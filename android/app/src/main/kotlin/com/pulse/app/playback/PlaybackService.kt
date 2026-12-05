@@ -43,7 +43,7 @@ class PlaybackService : MediaSessionService() {
 
         // DefaultDataSource routes content:// / file:// to the right reader and http(s) to OkHttp.
         val httpFactory = OkHttpDataSource.Factory(container.okHttp).setUserAgent(com.pulse.app.data.source.NewPipeDownloader.USER_AGENT)
-        val dataSourceFactory = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, httpFactory), StreamResolver(container.remoteSources))
+        val dataSourceFactory = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, httpFactory), StreamResolver(container.remoteSources, container.offline))
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
