@@ -1,7 +1,25 @@
+import os
+import sys
 from pathlib import Path
 
 APP_NAME = "Pulse"
+IS_WINDOWS = sys.platform == "win32"
+FROZEN = bool(getattr(sys, "frozen", False))
 ASSETS = Path(__file__).parent / "assets"
+
+
+def _bundled_vlc() -> None:
+    root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "vlc"
+    if not (root / "libvlc.dll").exists():
+        return
+    os.environ.setdefault("PYTHON_VLC_LIB_PATH", str(root / "libvlc.dll"))
+    os.environ.setdefault("PYTHON_VLC_MODULE_PATH", str(root))
+    os.environ.setdefault("VLC_PLUGIN_PATH", str(root / "plugins"))
+    os.add_dll_directory(str(root))
+
+
+if IS_WINDOWS and FROZEN:
+    _bundled_vlc()
 
 
 def app_icon():

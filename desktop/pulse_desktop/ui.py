@@ -16,7 +16,11 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, Q
                              QFrame)
 
 from . import ASSETS, APP_NAME, app_icon, offline
-from .dbusbridge import Bridge
+from . import IS_WINDOWS
+if IS_WINDOWS:
+    from .nobridge import Bridge
+else:
+    from .dbusbridge import Bridge
 from .dedupe import LocalIndex
 from . import backup as BK
 from .autoplay import AutoRadio
@@ -558,9 +562,10 @@ class MainWindow(QMainWindow):
         party = QListWidgetItem("★  Soirée")
         party.setData(Qt.ItemDataRole.UserRole, ("party", None))
         self.sidebar.addItem(party)
-        speakers = QListWidgetItem("♫  Enceintes")
-        speakers.setData(Qt.ItemDataRole.UserRole, ("speakers", None))
-        self.sidebar.addItem(speakers)
+        if not IS_WINDOWS:
+            speakers = QListWidgetItem("♫  Enceintes")
+            speakers.setData(Qt.ItemDataRole.UserRole, ("speakers", None))
+            self.sidebar.addItem(speakers)
         st = QListWidgetItem("⚙  Réglages")
         st.setData(Qt.ItemDataRole.UserRole, ("settings", None))
         self.sidebar.addItem(st)
@@ -1183,13 +1188,14 @@ class MainWindow(QMainWindow):
 
     def _wire_system(self):
         p = self.player
-        self.focus = FocusMonitor(self._focus_settings, self)
-        self.focus.changed.connect(self._on_focus)
-        self.focus.start()
-        self.outputs = OutputWatcher(self)
-        self.outputs.lost.connect(lambda n: self._flag("device_pause") and p.hold("device", "🎧 Sortie casque/Bluetooth perdue : pause"))
-        self.outputs.back.connect(lambda n: p.release("device", "🎧 Sortie retrouvée : reprise"))
-        self.outputs.start()
+        if not IS_WINDOWS:
+            self.focus = FocusMonitor(self._focus_settings, self)
+            self.focus.changed.connect(self._on_focus)
+            self.focus.start()
+            self.outputs = OutputWatcher(self)
+            self.outputs.lost.connect(lambda n: self._flag("device_pause") and p.hold("device", "🎧 Sortie casque/Bluetooth perdue : pause"))
+            self.outputs.back.connect(lambda n: p.release("device", "🎧 Sortie retrouvée : reprise"))
+            self.outputs.start()
         self.bridge = Bridge(self)
         b = self.bridge
         b.play.connect(p.play); b.pause.connect(p.pause); b.play_pause.connect(p.toggle); b.stop.connect(p.stop)

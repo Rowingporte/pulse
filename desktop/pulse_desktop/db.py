@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -27,7 +28,10 @@ _COLS = "t.id,t.source,t.title,t.artist,t.album,t.duration,t.art,t.uri,t.genre"
 
 
 def default_path() -> Path:
-    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
     return base / "pulse-desktop" / "pulse.db"
 
 

@@ -1,0 +1,40 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install -U pip
+          pip install -r desktop/requirements.txt pyinstaller
+      - name: Download VLC
+        shell: pwsh
+        run: |
+          $v = "3.0.21"
+          $zip = "vlc-$v-win64.zip"
+          Invoke-WebRequest "https://get.videolan.org/vlc/$v/win64/$zip" -OutFile $zip
+          $expected = ((Invoke-WebRequest "https://get.videolan.org/vlc/$v/win64/$zip.sha256").Content -split "\s+")[0]
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw "VLC checksum mismatch" }
+          Expand-Archive $zip -DestinationPath vlc-extract
+          echo "PULSE_VLC_DIR=$((Resolve-Path vlc-extract/vlc-$v).Path)" >> $env:GITHUB_ENV
+      - name: Build
+        run: pyinstaller windows/pulse.spec --noconfirm --distpath dist --workpath build
+      - name: Self test
+        run: dist/Pulse/pulse-tool.exe --selftest
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive dist/Pulse pulse-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulse-windows
+          path: pulse-windows.zip

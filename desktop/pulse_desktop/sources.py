@@ -5,6 +5,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -94,17 +95,23 @@ def scan_paths(paths: list[Path], cover_dir: Path | None = None) -> tuple[list[T
     return tracks, bad
 
 
+_NO_WINDOW = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+
+
 # -- YouTube ---------------------------------------------------------------------------
-def _ytdlp() -> str:
+def _ytdlp() -> list[str]:
+    from . import FROZEN
+    if FROZEN:
+        return [str(Path(sys.executable).with_name("pulse-tool.exe")), "--yt-dlp"]
     exe = shutil.which("yt-dlp")
     if not exe:
         raise SourceError("yt-dlp est introuvable (pip install yt-dlp)")
-    return exe
+    return [exe]
 
 
 def _run(args: list[str], timeout: int) -> str:
     try:
-        r = subprocess.run([_ytdlp(), *args], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run([*_ytdlp(), *args], capture_output=True, text=True, timeout=timeout, **_NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise SourceError("YouTube ne répond pas (délai dépassé)")
     if r.returncode != 0:
