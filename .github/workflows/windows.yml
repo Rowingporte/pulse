@@ -22,9 +22,23 @@ jobs:
         run: |
           $v = "3.0.21"
           $zip = "vlc-$v-win64.zip"
-          Invoke-WebRequest "https://get.videolan.org/vlc/$v/win64/$zip" -OutFile $zip
           $expected = "a0b7ec02b50adf6417eed014fb8df50af39690505a4225b85b3dc2ed17d14843"
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw "VLC checksum mismatch" }
+          $sources = @(
+            "https://download.videolan.org/pub/videolan/vlc/$v/win64/$zip",
+            "https://get.videolan.org/vlc/$v/win64/$zip",
+            "https://ftp.fau.de/videolan/vlc/$v/win64/$zip",
+            "https://mirror.netcologne.de/videolan/vlc/$v/win64/$zip"
+          )
+          $ok = $false
+          foreach ($url in $sources) {
+            try {
+              Invoke-WebRequest $url -OutFile $zip -UserAgent "Mozilla/5.0" -MaximumRedirection 10
+              $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+              Write-Host "$url -> $((Get-Item $zip).Length) bytes, $hash"
+              if ($hash -eq $expected.ToUpper()) { $ok = $true; break }
+            } catch { Write-Host "$url -> $_" }
+          }
+          if (-not $ok) { throw "VLC checksum mismatch" }
           Expand-Archive $zip -DestinationPath vlc-extract
           echo "PULSE_VLC_DIR=$((Resolve-Path vlc-extract/vlc-$v).Path)" >> $env:GITHUB_ENV
       - name: Build
