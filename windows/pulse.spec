@@ -13,7 +13,8 @@ datas += collect_data_files("zeroconf")
 binaries = []
 if vlc_dir:
     binaries += [(str(vlc_dir / "libvlc.dll"), "vlc"), (str(vlc_dir / "libvlccore.dll"), "vlc")]
-    datas += [(str(vlc_dir / "plugins"), "vlc/plugins")]
+    unused = {"video_output", "video_filter", "video_chroma", "video_splitter", "visualization", "gui", "lua", "spu", "text_renderer", "stream_out", "mux", "services_discovery"}
+    datas += [(str(d), f"vlc/plugins/{d.name}") for d in sorted((vlc_dir / "plugins").iterdir()) if d.is_dir() and d.name not in unused]
 
 hidden = collect_submodules("yt_dlp") + collect_submodules("ytmusicapi") + ["segno", "ifaddr", "zeroconf._utils.ipaddress", "zeroconf._handlers.answers"]
 
