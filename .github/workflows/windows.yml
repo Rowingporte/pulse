@@ -23,7 +23,7 @@ jobs:
           $v = "3.0.21"
           $zip = "vlc-$v-win64.zip"
           Invoke-WebRequest "https://get.videolan.org/vlc/$v/win64/$zip" -OutFile $zip
-          $expected = ((Invoke-WebRequest "https://get.videolan.org/vlc/$v/win64/$zip.sha256").Content -split "\s+")[0]
+          $expected = "a0b7ec02b50adf6417eed014fb8df50af39690505a4225b85b3dc2ed17d14843"
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected.ToUpper()) { throw "VLC checksum mismatch" }
           Expand-Archive $zip -DestinationPath vlc-extract
           echo "PULSE_VLC_DIR=$((Resolve-Path vlc-extract/vlc-$v).Path)" >> $env:GITHUB_ENV
