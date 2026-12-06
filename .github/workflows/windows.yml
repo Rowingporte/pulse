@@ -45,10 +45,24 @@ jobs:
         run: pyinstaller windows/pulse.spec --noconfirm --distpath dist --workpath build
       - name: Self test
         run: dist/Pulse/pulse-tool.exe --selftest
-      - name: Package
+      - name: Installer
         shell: pwsh
-        run: Compress-Archive dist/Pulse pulse-windows.zip
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" windows/pulse.iss
+          Get-Item installer/Pulse-Setup.exe | Select-Object Name, Length
+      - name: Install test
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "PulseInstalled"
+          Start-Process installer/Pulse-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$dir" -Wait
+          if (-not (Test-Path "$dir\Pulse.exe")) { throw "Pulse.exe absent après installation" }
+          & "$dir\pulse-tool.exe" --selftest
+          if ($LASTEXITCODE -ne 0) { throw "selftest échoué depuis l'installation" }
+          $uninstall = Get-ChildItem $dir -Filter "unins*.exe" | Select-Object -First 1
+          Start-Process $uninstall.FullName -ArgumentList "/VERYSILENT" -Wait
+          if (Test-Path "$dir\Pulse.exe") { throw "désinstallation incomplète" }
       - uses: actions/upload-artifact@v4
         with:
-          name: pulse-windows
-          path: pulse-windows.zip
+          name: pulse-windows-installer
+          path: installer/Pulse-Setup.exe
