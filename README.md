@@ -1,6 +1,6 @@
 <p align="center"><img src="desktop/pulse_desktop/assets/pulse-logo-128.png" alt="Logo Pulse" width="96"></p>
 <h1 align="center">Pulse</h1>
-<p align="center"><b>Ta musique, sans publicité et sans compte.</b><br>Un lecteur pour Android et Linux qui réunit tes fichiers et YouTube, et apprend tes goûts sur ton appareil.</p>
+<p align="center"><b>Ta musique, sans publicité et sans compte.</b><br>Un lecteur pour Android, Windows et Linux qui réunit tes fichiers et YouTube, et apprend tes goûts sur ton appareil.</p>
 <p align="center"><a href="../../releases/latest"><b>⬇️ Télécharger la dernière version</b></a></p>
 
 <p align="center">
@@ -69,6 +69,11 @@
 1. Sur le téléphone, ouvre la [dernière release](../../releases/latest) et télécharge `pulse.apk`.
 2. Ouvre le fichier et autorise l'installation depuis ton navigateur.
 
+### Windows 10 ou 11 (version bêta)
+Télécharge `Pulse-Setup.exe` et lance-le : l'installation se fait sans droits administrateur. Windows affichera « Windows a protégé votre ordinateur » parce que le programme n'est pas signé : clique sur **Informations complémentaires**, puis **Exécuter quand même**.
+
+Sur Windows, les touches multimédia, la pause automatique quand une autre appli joue, la pause si le casque est débranché et les enceintes multiples ne sont pas encore disponibles. Le reste fonctionne comme sur Linux.
+
 ### Linux (testé sur base Ubuntu)
 ```bash
 sudo apt install vlc python3-venv python3-gi
@@ -80,7 +85,7 @@ Télécharge `pulse-desktop.tar.gz`, décompresse-le à son emplacement définit
 Pulse apparaît dans le menu des applications.
 
 ### Mettre à jour
-Android : installe le nouvel APK par-dessus l'ancien, sans désinstaller. Linux : remplace le dossier `pulse-desktop` puis relance `./install.sh`. Tes favoris et playlists sont conservés.
+Android : installe le nouvel APK par-dessus l'ancien, sans désinstaller. Windows : relance `Pulse-Setup.exe`. Linux : remplace le dossier `pulse-desktop` puis relance `./install.sh`. Tes favoris et playlists sont conservés.
 
 ### Extension navigateur (facultative)
 Télécharge le code du dépôt, ouvre `chrome://extensions`, active le mode développeur et charge le dossier `chrome-extension` avec « Charger l'extension non empaquetée ».
@@ -95,6 +100,6 @@ Pas de compte, pas de serveur Pulse, pas de statistiques envoyées : favoris, pl
 - Au premier lancement, un accueil propose le thème, l’import de ta musique et la liaison téléphone ↔ PC.
 
 ## Pour les curieux
-Compiler Android (JDK 17+, SDK 34) : `cd android && ./gradlew assembleRelease`.
+Compiler Android (JDK 17+, SDK 34) : `cd android && ./gradlew assembleRelease`. L'installateur Windows est compilé par GitHub Actions (`.github/workflows/windows.yml`).
 
 Pulse est un logiciel libre sous [GPL v3](LICENSE). Il s'appuie sur NewPipeExtractor, ZXing, segno, Media3, Jetpack Compose, PyQt6, VLC, yt-dlp, ytmusicapi et mutagen.
