@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS playlist_tracks(playlist_id INTEGER REFERENCES playli
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, track_id TEXT, played_at REAL);
 CREATE TABLE IF NOT EXISTS queue_items(position INTEGER PRIMARY KEY, track_id TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS album_info(artist TEXT, album TEXT, total INTEGER, liked INTEGER, PRIMARY KEY(artist, album));
 """
 
 _COLS = "t.id,t.source,t.title,t.artist,t.album,t.duration,t.art,t.uri,t.genre"
@@ -131,6 +132,35 @@ class Database:
                        "ON CONFLICT(track_id) DO UPDATE SET deleted=0, added_at=excluded.added_at, updated_at=excluded.updated_at", (track.id, now, now))
         self.c.commit()
         return True
+
+    def set_favorites(self, tracks: list[Track], on: bool) -> None:
+        """Likes or unlikes several tracks at once (an album); an unlike leaves a tombstone so it syncs."""
+        if on:
+            self.remember(tracks)
+        now = time.time()
+        for t in tracks:
+            liked = self.is_favorite(t.id)
+            if on and not liked:
+                self.c.execute("INSERT INTO favorites(track_id,added_at,updated_at,deleted) VALUES(?,?,?,0) "
+                               "ON CONFLICT(track_id) DO UPDATE SET deleted=0, added_at=excluded.added_at, updated_at=excluded.updated_at", (t.id, now, now))
+            elif not on and liked:
+                self.c.execute("UPDATE favorites SET deleted=1, updated_at=? WHERE track_id=?", (now, t.id))
+        self.c.commit()
+
+    def album_infos(self) -> dict:
+        from .albums import AlbumInfo
+        return {(a, al): AlbumInfo(total or 0, bool(liked)) for a, al, total, liked in self.c.execute("SELECT artist,album,total,liked FROM album_info")}
+
+    def set_album_info(self, artist: str, album: str, total: int, liked: bool | None = None) -> None:
+        old = self.album_infos().get((artist, album))
+        keep = old.liked if (liked is None and old) else bool(liked)
+        self.c.execute("INSERT INTO album_info(artist,album,total,liked) VALUES(?,?,?,?) "
+                       "ON CONFLICT(artist,album) DO UPDATE SET total=excluded.total, liked=excluded.liked", (artist, album, total, int(keep)))
+        self.c.commit()
+
+    def favorite_albums(self) -> list[dict]:
+        from .albums import favorite_albums
+        return favorite_albums(self.favorites(), self.album_infos())
 
     def favorites(self) -> list[Track]:
         q = f"SELECT {_COLS} FROM favorites f JOIN tracks t ON t.id=f.track_id WHERE f.deleted=0 ORDER BY f.added_at DESC"

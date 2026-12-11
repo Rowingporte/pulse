@@ -315,6 +315,7 @@ private fun SettingsDialog(main: MainViewModel, onOpenRemote: () -> Unit, onDism
                 SettingSwitch("Source YouTube", "Recherche et lecture via YouTube (non officiel). Désactivez pour n'utiliser que vos fichiers.", youtube) { main.setYoutubeEnabled(it) }
                 SettingSwitch("Radio infinie ∞", "Génère la suite d'après vos derniers likes et skips quand la file se termine.", smart.autoplay) { main.setSmart(smart.copy(autoplay = it)) }
                 SettingSwitch("Normaliser le volume", "Applique le gain ReplayGain des fichiers (si présent dans les tags).", smart.normalize) { main.setSmart(smart.copy(normalize = it)) }
+                SettingSwitch("Reprendre après une vidéo", "Relance la musique quand une autre appli (vidéo, jeu) qui l'avait coupée s'arrête. Pas après une pause de ta part.", smart.resumeAfterFocus) { main.setSmart(smart.copy(resumeAfterFocus = it)) }
                 SettingSwitch("Préférer ma version locale", "Joue le fichier local quand le même titre existe sur YouTube.", smart.preferLocal) { main.setSmart(smart.copy(preferLocal = it)) }
                 Column {
                     Text("Thème", style = MaterialTheme.typography.titleMedium)

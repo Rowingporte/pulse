@@ -38,6 +38,7 @@ class PlaybackService : MediaSessionService() {
     private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate + com.pulse.app.core.safeHandler)
     private var smartVolume: SmartVolume? = null
     private var autoRadio: AutoRadio? = null
+    private var focusResumer: FocusResumer? = null
     @Volatile private var smartCfg = com.pulse.app.data.prefs.SettingsStore.Smart()
     private var consecutiveErrors = 0
 
@@ -89,6 +90,7 @@ class PlaybackService : MediaSessionService() {
         // Smart-playback switches, kept current for the synchronous callers below.
         container.settings.smart.let { flow -> serviceScope.launch { flow.collect { smartCfg = it } } }
         smartVolume = SmartVolume(player, { smartCfg }).also { it.attach() }
+        focusResumer = FocusResumer(player, getSystemService(android.media.AudioManager::class.java), { smartCfg.resumeAfterFocus }).also { it.attach() }
         autoRadio = AutoRadio(
             this, serviceScope, player, container.taste, container.library, container.settings, container.youtube,
             { smartCfg }, container.radioMessages,
@@ -134,6 +136,7 @@ class PlaybackService : MediaSessionService() {
         persistence?.detach()
         autoRadio?.detach()
         smartVolume?.detach()
+        focusResumer?.detach()
         serviceScope.cancel()
         session?.run {
             player.release()

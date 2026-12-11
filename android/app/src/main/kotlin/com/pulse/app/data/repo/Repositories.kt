@@ -26,6 +26,7 @@ fun likePattern(q: String): String =
 class LibraryRepository(
     private val db: PulseDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
+    albumInfo: Flow<Map<String, com.pulse.app.domain.AlbumInfo>> = kotlinx.coroutines.flow.flowOf(emptyMap()),
     /** Called after a change worth syncing (like/unlike); the sync manager debounces it. */
     private val onChange: () -> Unit = {},
 ) {
@@ -36,7 +37,13 @@ class LibraryRepository(
     val localTracks: Flow<List<Track>> = tracks.observeLocal().map { l -> l.map { it.toTrack() } }
     val favoriteTracks: Flow<List<Track>> = favorites.observeTracks().map { l -> l.map { it.toTrack() } }
     val favoriteIds: Flow<Set<String>> = favorites.observeIds().map { it.toSet() }
-    val albums: Flow<List<Album>> = tracks.observeAlbums().map { l -> l.map { Album(it.album, it.artist, it.artworkUri, it.trackCount) } }
+    /** Local albums, plus albums of the favourites that were liked whole, are complete, or are single releases. */
+    val albums: Flow<List<Album>> = kotlinx.coroutines.flow.combine(tracks.observeLocalAlbums(), tracks.observeFavoriteAlbums(), albumInfo) { local, fav, info ->
+        val shown = fav.filter { com.pulse.app.domain.AlbumRules.shownInFavorites(it.trackCount, it.album, it.sampleTitle, info[com.pulse.app.domain.AlbumRules.key(it.artist, it.album)]) }
+            .map { Album(it.album, it.artist, it.artworkUri, it.trackCount) }
+        (local.map { Album(it.album, it.artist, it.artworkUri, it.trackCount) } + shown)
+            .distinctBy { it.key }.sortedBy { it.name.lowercase() }
+    }
     val artists: Flow<List<Artist>> = tracks.observeArtists().map { l -> l.map { Artist(it.artist, it.artworkUri, it.trackCount) } }
     fun recentTracks(limit: Int = 20): Flow<List<Track>> = history.observeRecentDistinct(limit).map { l -> l.map { it.toTrack() } }
     fun historyEvents(limit: Int = 200): Flow<List<Track>> = history.observeEvents(limit).map { l -> l.map { it.toTrack() } }
@@ -47,6 +54,18 @@ class LibraryRepository(
     /** Persists track metadata so favorites / playlists / queue can reference remote tracks. */
     suspend fun remember(list: List<Track>) {
         if (list.isNotEmpty()) tracks.upsertKeepingAddedAt(list.map { it.toEntity() })
+    }
+
+    /** Likes or unlikes several tracks at once (an album). */
+    suspend fun setFavorites(list: List<Track>, on: Boolean) {
+        if (on) remember(list)
+        val now = clock()
+        list.forEach { t ->
+            val liked = favorites.isFavorite(t.id)
+            if (on && !liked) favorites.add(FavoriteEntity(t.id, now, now))
+            if (!on && liked) favorites.remove(t.id, now)
+        }
+        onChange()
     }
 
     suspend fun toggleFavorite(track: Track) {
@@ -130,12 +149,19 @@ class PlaylistRepository(
 class SearchRepository(
     private val db: PulseDatabase,
     private val remoteSources: List<MusicSource>,
+    private val albumInfoNow: suspend () -> Map<String, com.pulse.app.domain.AlbumInfo> = { emptyMap() },
 ) {
     private val tracks = db.tracks()
 
     suspend fun searchLocalTracks(q: String): List<Track> = tracks.searchLocal(likePattern(q)).map { it.toTrack() }
-    suspend fun searchAlbums(q: String): List<Album> =
-        tracks.searchAlbums(likePattern(q)).map { Album(it.album, it.artist, it.artworkUri, it.trackCount) }
+    suspend fun searchAlbums(q: String): List<Album> {
+        val info = albumInfoNow()
+        val pattern = likePattern(q)
+        val shown = tracks.searchFavoriteAlbums(pattern)
+            .filter { com.pulse.app.domain.AlbumRules.shownInFavorites(it.trackCount, it.album, it.sampleTitle, info[com.pulse.app.domain.AlbumRules.key(it.artist, it.album)]) }
+            .map { Album(it.album, it.artist, it.artworkUri, it.trackCount) }
+        return (tracks.searchLocalAlbums(pattern).map { Album(it.album, it.artist, it.artworkUri, it.trackCount) } + shown).distinctBy { it.key }.take(50)
+    }
     suspend fun searchArtists(q: String): List<Artist> =
         tracks.searchArtists(likePattern(q)).map { Artist(it.artist, it.artworkUri, it.trackCount) }
 

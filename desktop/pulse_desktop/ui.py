@@ -29,6 +29,7 @@ from .extbridge import ExtBridge
 from .lan import LanServer, local_ips
 from .focus import DUCK, NONE, PAUSE, FocusMonitor
 from .db import Database, default_path
+from dataclasses import replace
 from .model import REPEAT_OFF, REPEAT_ONE, Track, fmt_time
 from .player import Player
 from . import jobs
@@ -147,7 +148,7 @@ class Covers(QObject):
 
 
 SOURCE_LABELS = {"youtube": "YouTube", "local": "Local", "bandcamp": "Bandcamp", "web": "Web", "audius": "Audius", "soundcloud": "SoundCloud"}
-LIST_VIEWS = ("favorites", "library", "playlist", "history", "downloads")
+LIST_VIEWS = ("favorites", "library", "playlist", "history", "downloads", "fav_albums", "fav_album")
 COLS = ["", "Titre", "Artiste", "Album", "Source", "Durée", "Pourquoi", "", ""]   # last two: ♥ and ⏭ quick actions (search results)
 
 
@@ -368,12 +369,16 @@ class MainWindow(QMainWindow):
         head.addLayout(col, 1)
         self.btn_play = QPushButton("▶ Lire", objectName="primary")
         self.btn_shuf = QPushButton("⤮ Aléatoire")
+        self.btn_like_album = QPushButton("♡ Liker l'album")
+        self.btn_like_album.hide()
+        self.btn_like_album.clicked.connect(self._like_album)
         self.btn_import = QPushButton("＋ Importer")
         self.btn_refresh_disc = QPushButton("↻ Actualiser les découvertes")
         self.btn_refresh_disc.hide()
         self.btn_refresh_disc.clicked.connect(self._force_discovery)
         head.addWidget(self.btn_refresh_disc)
         head.addWidget(self.btn_import)
+        head.addWidget(self.btn_like_album)
         head.addWidget(self.btn_shuf)
         head.addWidget(self.btn_play)
         center.addLayout(head)
@@ -543,7 +548,7 @@ class MainWindow(QMainWindow):
         keep = self.view
         self.sidebar.blockSignals(True)
         self.sidebar.clear()
-        for label, kind in (("🏠  Accueil", "home"), ("📚  Bibliothèque", "library"), ("♥  Favoris", "favorites"), ("⤓  Téléchargés", "downloads"),
+        for label, kind in (("🏠  Accueil", "home"), ("📚  Bibliothèque", "library"), ("♥  Favoris", "favorites"), ("◎  Albums favoris", "fav_albums"), ("⤓  Téléchargés", "downloads"),
                             ("🕘  Historique", "history"),
                             ("✦  Découvertes", "discover"), ("♻  À redécouvrir", "rediscover")):
             it = QListWidgetItem(label)
@@ -599,6 +604,9 @@ class MainWindow(QMainWindow):
         self.reasons = None
         self.btn_import.setVisible(kind == "library")
         self.btn_refresh_disc.setVisible(kind in ("home", "discover"))
+        if kind != "fav_album":
+            self._album = None if kind != "album" else getattr(self, "_album", None)
+        self.btn_like_album.setVisible(kind == "fav_album")
         self.table.set_reorderable(kind == "playlist")
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.search.blockSignals(True)
@@ -618,6 +626,20 @@ class MainWindow(QMainWindow):
             self.tracks = self.db.favorites()
             self.subtitle.setText(f"{len(self.tracks)} titres")
             self.empty_msg = "Pas encore de favoris.\nClic droit sur un titre → Ajouter aux favoris (ou ♡ dans le lecteur)."
+        elif kind == "fav_albums":
+            self._fav_albums = {(a["artist"], a["name"]): a for a in self.db.favorite_albums()}
+            self.tracks = [Track(f"album:{k[0]}|{k[1]}", "album", a["name"], a["artist"], "", 0, a["art"], f"album:{k[1]}") for k, a in self._fav_albums.items()]
+            self.title.setText("Albums favoris")
+            self.subtitle.setText(f"{len(self.tracks)} albums — double-clic pour l'ouvrir")
+            self.empty_msg = "Aucun album dans les favoris.\nOuvre l'album d'un titre (clic sur son titre dans la barre du bas) puis « Liker l'album »."
+        elif kind == "fav_album":
+            a = getattr(self, "_fav_albums", {}).get(arg) or next((x for x in self.db.favorite_albums() if (x["artist"], x["name"]) == arg), None)
+            self._album = {"name": arg[1], "artist": arg[0], "tracks": a["tracks"] if a else []}
+            self.tracks = list(self._album["tracks"])
+            self.title.setText(arg[1])
+            self.subtitle.setText(f"{arg[0]} · {len(self.tracks)} titres")
+            self.empty_msg = "Plus aucun titre de cet album dans les favoris."
+            self._sync_like_album_button()
         elif kind == "downloads":
             self.title.setText("Téléchargés")
             self.tracks = [t for t in self.db.all_tracks() if t.source != "local" and offline.path_for(t.uri)]
@@ -668,6 +690,7 @@ class MainWindow(QMainWindow):
             status = f"YouTube : {self._yt_error}"
         self.empty.setVisible(not has or bool(status))
         self.empty.setText(status if has else (status + "\n" if status else "") + getattr(self, "empty_msg", ""))
+        has = has and self.view[0] != "fav_albums"
         self.btn_play.setEnabled(has)
         self.btn_shuf.setEnabled(has)
 
@@ -792,6 +815,8 @@ class MainWindow(QMainWindow):
     # -- actions --------------------------------------------------------------------------------
     def _play_row(self, row: int):
         if 0 <= row < len(self.tracks):
+            if self.view[0] == "fav_albums":
+                return self._open_fav_album(row)
             if self.view[0] == "search" and not getattr(self, "_link_results", False) and self.db.get("autoplay", "1") == "1":
                 # A search result plays THAT track and the radio continues from it — not the 15 other uploads of the same title.
                 self.player.play_tracks([self.tracks[row]], 0)
@@ -866,6 +891,8 @@ class MainWindow(QMainWindow):
         self._filter_base = None
         self.sidebar.blockSignals(True); self.sidebar.clearSelection(); self.sidebar.setCurrentRow(-1); self.sidebar.blockSignals(False)
         self.btn_import.hide()
+        self.btn_like_album.hide()
+        self._album = None
         self.search.blockSignals(True); self.search.clear(); self.search.blockSignals(False)
         self._set_scope_for("album")
         self.title.setText(f"Album de « {t.title} »")
@@ -886,9 +913,64 @@ class MainWindow(QMainWindow):
             self._redraw()
             return
         self.tracks = res["tracks"]
+        self._album = res
+        self.db.set_album_info(res["artist"], res["name"], len(res["tracks"]))
+        self.btn_like_album.show()
+        self._sync_like_album_button()
         self.title.setText(res["name"])
         self.subtitle.setText(" · ".join(x for x in (res["artist"], str(res["year"]), f"{len(self.tracks)} titres") if x))
         self._redraw()
+
+    def _album_is_liked(self) -> bool:
+        a = self._album
+        if not a or not a["tracks"]:
+            return False
+        info = self.db.album_infos().get((a["artist"], a["name"]))
+        favs = self.db.favorite_ids()
+        return bool(info and info.liked) or all(t.id in favs for t in a["tracks"])
+
+    def _sync_like_album_button(self):
+        liked = self._album_is_liked()
+        self.btn_like_album.setText("♥ Album liké" if liked else "♡ Liker l'album")
+        self.btn_like_album.setStyleSheet(f"color:{style.current().heart};" if liked else "")
+
+    def _like_album(self):
+        a = self._album
+        if not a or not a["tracks"]:
+            return
+        liked = self._album_is_liked()
+        tracks = [replace(t, album=a["name"], artist=a["artist"] or t.artist) for t in a["tracks"]]
+        self.db.set_favorites(tracks, not liked)
+        self.db.set_album_info(a["artist"], a["name"], len(tracks), not liked)
+        self.lan.notify_data_changed()
+        self.statusBar().showMessage(f"Album retiré des favoris" if liked else f"♥ Album ajouté aux favoris ({len(tracks)} titres)", 5000)
+        if self.view[0] == "fav_album":
+            self.show_view("fav_albums")
+        else:
+            self._sync_like_album_button()
+            self._redraw()
+
+    def _open_fav_album(self, row: int):
+        t = self.tracks[row]
+        self.show_view("fav_album", (t.artist, t.title))
+
+    def _album_menu(self, row: int, pos):
+        t = self.tracks[row]
+        m = QMenu(self)
+        key = (t.artist, t.title)
+        m.addAction("Ouvrir l'album", lambda: self.show_view("fav_album", key))
+        a = getattr(self, "_fav_albums", {}).get(key)
+        if a:
+            m.addAction("▶ Lire l'album", lambda: self.player.play_tracks(a["tracks"], 0))
+            m.addAction("⤓ Télécharger l'album", lambda: self._download(list(a["tracks"])))
+            m.addAction("Retirer l'album des favoris", lambda: self._unlike_album(a))
+        m.exec(pos)
+
+    def _unlike_album(self, a: dict):
+        self.db.set_favorites(a["tracks"], False)
+        self.db.set_album_info(a["artist"], a["name"], len(a["tracks"]), False)
+        self.lan.notify_data_changed()
+        self.show_view("fav_albums")
 
     def _search_playing(self, what: str):
         t = self.player.queue.current
@@ -918,6 +1000,8 @@ class MainWindow(QMainWindow):
         if not (0 <= row < len(self.tracks)):
             return
         t = self.tracks[row]
+        if self.view[0] == "fav_albums":
+            return self._album_menu(row, pos)
         m = QMenu(self)
         picked = sorted({i.row() for i in self.table.selectionModel().selectedRows()})
         if len(picked) > 1 and row in picked:
@@ -1031,6 +1115,8 @@ class MainWindow(QMainWindow):
         if self.view[0] == "favorites":
             self.show_view("favorites")
         else:
+            if self.view[0] == "album":
+                self._sync_like_album_button()
             self._redraw()
 
     def _on_ext_fav(self, t: Track, liked: bool):
@@ -1219,7 +1305,7 @@ class MainWindow(QMainWindow):
 
     def _warm_rows(self, rows: list[int], priority: int) -> None:
         for r in rows:
-            if 0 <= r < len(self.tracks) and self.tracks[r].source != "local":
+            if 0 <= r < len(self.tracks) and self.tracks[r].source not in ("local", "album"):
                 WARMER.want(self.tracks[r].uri, priority)
 
     def _warm_visible(self) -> None:

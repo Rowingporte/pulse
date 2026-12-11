@@ -66,7 +66,7 @@ class AppContainer(app: Application) {
     val dataChanged = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     private val notifyChanged: () -> Unit = { dataChanged.tryEmit(Unit) }
 
-    val library by lazy { LibraryRepository(database, onChange = notifyChanged) }
+    val library by lazy { LibraryRepository(database, onChange = notifyChanged, albumInfo = settings.albumInfo) }
     val taste by lazy { com.pulse.app.data.repo.TasteRepository(database, youtube, onChange = notifyChanged) }
     /** Messages from the service-side radio to the UI. */
     /** Last media-button events received (diagnostics shown in Réglages → Casque). */
@@ -77,7 +77,7 @@ class AppContainer(app: Application) {
             remember = { library.remember(it) }, known = { database.tracks().all().map { it.toTrack() } })
     }
     val playlists by lazy { PlaylistRepository(database, onChange = notifyChanged) }
-    val search by lazy { SearchRepository(database, remoteSources) }
+    val search by lazy { SearchRepository(database, remoteSources, settings::albumInfoNow) }
     val backup by lazy { com.pulse.app.data.backup.BackupManager(database, settings) }
     val lan by lazy { com.pulse.app.data.lan.LanClient(okHttp, settings) }
     val syncEngine by lazy { com.pulse.app.data.sync.SyncEngine(database, settings, backup) }

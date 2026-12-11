@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +19,8 @@ private val Context.dataStore by preferencesDataStore(name = "pulse_settings")
 data class ResumeState(val index: Int, val positionMs: Long, val shuffle: Boolean, val repeatMode: Int)
 
 class SettingsStore(private val context: Context) {
+    private val SEP = "\u001f"
+
     private object K {
         val youtube = booleanPreferencesKey("source_youtube_enabled")
         val index = intPreferencesKey("resume_index")
@@ -29,6 +32,8 @@ class SettingsStore(private val context: Context) {
         val fadeSecs = intPreferencesKey("fade_secs")
         val preferLocal = booleanPreferencesKey("prefer_local")
         val novelty = intPreferencesKey("novelty")
+        val resumeAfterFocus = booleanPreferencesKey("resume_after_focus")
+        val albumInfo = stringSetPreferencesKey("album_info")
         val theme = androidx.datastore.preferences.core.stringPreferencesKey("theme")
         val onboarded = booleanPreferencesKey("onboarded")
         val pending = androidx.datastore.preferences.core.stringPreferencesKey("pending_relink")
@@ -46,13 +51,32 @@ class SettingsStore(private val context: Context) {
     }
 
     /** Smart-playback switches shared by the service and the UI. */
-    data class Smart(val autoplay: Boolean = true, val normalize: Boolean = true, val fadeSecs: Int = 3, val preferLocal: Boolean = true, val novelty: Int = 2)
+    data class Smart(val autoplay: Boolean = true, val normalize: Boolean = true, val fadeSecs: Int = 3, val preferLocal: Boolean = true, val novelty: Int = 2, val resumeAfterFocus: Boolean = true)
 
     val smart: Flow<Smart> = context.dataStore.data.map {
-        Smart(it[K.autoplay] ?: true, it[K.normalize] ?: true, it[K.fadeSecs] ?: 3, it[K.preferLocal] ?: true, it[K.novelty] ?: 2)
+        Smart(it[K.autoplay] ?: true, it[K.normalize] ?: true, it[K.fadeSecs] ?: 3, it[K.preferLocal] ?: true, it[K.novelty] ?: 2, it[K.resumeAfterFocus] ?: true)
     }.distinctUntilChanged()
 
     suspend fun smartNow(): Smart = smart.first()
+
+    /** Album key (artist, album) -> track count and "liked as a whole"; kept as `artist|album|total|liked` lines. */
+    val albumInfo: Flow<Map<String, com.pulse.app.domain.AlbumInfo>> = context.dataStore.data.map { prefs ->
+        prefs[K.albumInfo].orEmpty().mapNotNull { line ->
+            val p = line.split(SEP)
+            if (p.size != 4) null else com.pulse.app.domain.AlbumRules.key(p[0], p[1]) to com.pulse.app.domain.AlbumInfo(p[2].toIntOrNull() ?: 0, p[3] == "1")
+        }.toMap()
+    }.distinctUntilChanged()
+
+    suspend fun albumInfoNow(): Map<String, com.pulse.app.domain.AlbumInfo> = albumInfo.first()
+
+    suspend fun setAlbumInfo(artist: String, album: String, total: Int, liked: Boolean?) {
+        context.dataStore.edit { prefs ->
+            val key = com.pulse.app.domain.AlbumRules.key(artist, album)
+            val old = prefs[K.albumInfo].orEmpty().filterNot { it.split(SEP).let { p -> p.size == 4 && com.pulse.app.domain.AlbumRules.key(p[0], p[1]) == key } }
+            val wasLiked = prefs[K.albumInfo].orEmpty().any { it.startsWith("$artist$SEP$album$SEP") && it.endsWith("${SEP}1") }
+            prefs[K.albumInfo] = old.toSet() + listOf(listOf(artist, album, total.toString(), if (liked ?: wasLiked) "1" else "0").joinToString(SEP))
+        }
+    }
 
     /** Portable settings for backups (volatile queue position excluded). */
     suspend fun exportMap(): Map<String, String> {
@@ -131,7 +155,7 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSmart(s: Smart) {
         context.dataStore.edit {
-            it[K.autoplay] = s.autoplay; it[K.normalize] = s.normalize; it[K.fadeSecs] = s.fadeSecs.coerceIn(0, 12); it[K.preferLocal] = s.preferLocal; it[K.novelty] = s.novelty.coerceIn(0, 2)
+            it[K.autoplay] = s.autoplay; it[K.normalize] = s.normalize; it[K.fadeSecs] = s.fadeSecs.coerceIn(0, 12); it[K.preferLocal] = s.preferLocal; it[K.novelty] = s.novelty.coerceIn(0, 2); it[K.resumeAfterFocus] = s.resumeAfterFocus
         }
     }
 

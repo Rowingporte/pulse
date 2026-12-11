@@ -15,6 +15,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Close
@@ -101,7 +103,7 @@ fun ArtistScreen(main: MainViewModel, artist: String, onBack: () -> Unit, bottom
 }
 
 @Composable
-private fun CollectionBody(main: MainViewModel, title: String, kind: String, tracks: List<Track>, onBack: () -> Unit, bottomPadding: Dp, onSearchOnline: (() -> Unit)? = null) {
+private fun CollectionBody(main: MainViewModel, title: String, kind: String, tracks: List<Track>, onBack: () -> Unit, bottomPadding: Dp, onSearchOnline: (() -> Unit)? = null, headerActions: @Composable () -> Unit = {}) {
     val player by main.playerState.collectAsState()
     val favIds by main.favoriteIds.collectAsState()
     val selection = com.pulse.app.ui.components.rememberSelection(title)
@@ -110,6 +112,7 @@ private fun CollectionBody(main: MainViewModel, title: String, kind: String, tra
     if (selection.active) Column(Modifier.statusBarsPadding()) { com.pulse.app.ui.components.SelectionBar(selection, tracks, main) }
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
         item { DetailHeader(title, "$kind · ${tracks.size} titres", tracks.firstOrNull { it.artworkUri != null }?.artworkUri, onBack) {
+            headerActions()
             if (onSearchOnline != null) androidx.compose.material3.TextButton(onClick = onSearchOnline) { Text("Chercher en ligne") }
         } }
         if (tracks.isNotEmpty()) item { PlayAllBar(tracks, main) }
@@ -125,7 +128,20 @@ private fun CollectionBody(main: MainViewModel, title: String, kind: String, tra
 fun OnlineAlbumScreen(main: MainViewModel, onBack: () -> Unit, bottomPadding: Dp) {
     val ui by main.onlineAlbum.collectAsState()
     when (val u = ui) {
-        is MainViewModel.AlbumUi.Found -> CollectionBody(main, u.name, u.artist, u.tracks, onBack, bottomPadding)
+        is MainViewModel.AlbumUi.Found -> {
+            val info by main.albumInfo.collectAsState()
+            val favIds by main.favoriteIds.collectAsState()
+            val liked = info[com.pulse.app.domain.AlbumRules.key(u.artist, u.name)]?.liked == true || (u.tracks.isNotEmpty() && u.tracks.all { it.id in favIds })
+            CollectionBody(main, u.name, u.artist, u.tracks, onBack, bottomPadding, headerActions = {
+                IconButton(onClick = { main.toggleAlbumLike(u.name, u.artist, u.tracks) }) {
+                    Icon(
+                        if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (liked) "Retirer l'album des favoris" else "Liker l'album",
+                        tint = if (liked) com.pulse.app.ui.theme.PulseColors.Coral else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            })
+        }
         else -> Column(Modifier.fillMaxSize()) {
             DetailHeader("Album", (u as? MainViewModel.AlbumUi.Loading)?.let { "Recherche de l'album de « ${it.title} »…" } ?: (u as? MainViewModel.AlbumUi.Missing)?.message.orEmpty(), null, onBack)
         }

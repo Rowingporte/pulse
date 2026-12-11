@@ -54,6 +54,31 @@ interface TrackDao {
     fun observeAlbums(): Flow<List<AlbumRow>>
 
     @Query(
+        "SELECT album, artist, MAX(artworkUri) AS artworkUri, COUNT(*) AS trackCount FROM tracks " +
+            "WHERE source = 'local' AND album != '' GROUP BY album, artist ORDER BY album COLLATE NOCASE",
+    )
+    fun observeLocalAlbums(): Flow<List<AlbumRow>>
+
+    @Query(
+        "SELECT album, artist, MAX(artworkUri) AS artworkUri, COUNT(*) AS trackCount, MIN(title) AS sampleTitle FROM tracks " +
+            "WHERE source != 'local' AND id IN (SELECT trackId FROM favorites WHERE deleted = 0) AND album != '' GROUP BY album, artist",
+    )
+    fun observeFavoriteAlbums(): Flow<List<FavAlbumRow>>
+
+    @Query(
+        "SELECT album, artist, MAX(artworkUri) AS artworkUri, COUNT(*) AS trackCount FROM tracks " +
+            "WHERE source = 'local' AND album != '' AND (album LIKE :q ESCAPE '\\' OR artist LIKE :q ESCAPE '\\') GROUP BY album, artist LIMIT 50",
+    )
+    suspend fun searchLocalAlbums(q: String): List<AlbumRow>
+
+    @Query(
+        "SELECT album, artist, MAX(artworkUri) AS artworkUri, COUNT(*) AS trackCount, MIN(title) AS sampleTitle FROM tracks " +
+            "WHERE source != 'local' AND id IN (SELECT trackId FROM favorites WHERE deleted = 0) AND album != '' " +
+            "AND (album LIKE :q ESCAPE '\\' OR artist LIKE :q ESCAPE '\\') GROUP BY album, artist LIMIT 50",
+    )
+    suspend fun searchFavoriteAlbums(q: String): List<FavAlbumRow>
+
+    @Query(
         "SELECT artist, MAX(artworkUri) AS artworkUri, COUNT(*) AS trackCount FROM tracks " +
             "WHERE $LIBRARY AND artist != '' GROUP BY artist ORDER BY artist COLLATE NOCASE",
     )

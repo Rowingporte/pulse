@@ -66,10 +66,25 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
             onlineAlbum.value = try {
                 val hint = if (t.source == com.pulse.app.domain.SourceType.LOCAL) t.album else ""
                 val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.youtube.findAlbum(t.title, t.artist, hint) }
+                r?.let { c.settings.setAlbumInfo(it.artist, it.name, it.tracks.size, null) }
                 if (r == null) AlbumUi.Missing("Album introuvable pour « ${t.title} »") else AlbumUi.Found(r.name, r.artist, r.artworkUri, r.tracks)
             } catch (e: Exception) {
                 AlbumUi.Missing(e.message ?: "YouTube indisponible")
             }
+        }
+    }
+
+    val albumInfo: StateFlow<Map<String, com.pulse.app.domain.AlbumInfo>> =
+        c.settings.albumInfo.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Likes every track of an album (and remembers it as a liked album), or removes them all again. */
+    fun toggleAlbumLike(name: String, artist: String, tracks: List<Track>) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            val liked = albumInfo.value[com.pulse.app.domain.AlbumRules.key(artist, name)]?.liked == true
+            val stamped = tracks.map { it.copy(album = name, artist = artist.ifBlank { it.artist }) }
+            c.library.setFavorites(stamped, !liked)
+            c.settings.setAlbumInfo(artist, name, stamped.size, !liked)
+            _messages.tryEmit(if (liked) "Album retiré des favoris" else "♥ Album ajouté aux favoris (${stamped.size} titres)")
         }
     }
 

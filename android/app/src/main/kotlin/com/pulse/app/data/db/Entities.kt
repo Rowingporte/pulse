@@ -78,6 +78,7 @@ data class PlaylistSummary(
 )
 
 data class AlbumRow(val album: String, val artist: String, val artworkUri: String?, val trackCount: Int)
+data class FavAlbumRow(val album: String, val artist: String, val artworkUri: String?, val trackCount: Int, val sampleTitle: String)
 data class ArtistRow(val artist: String, val artworkUri: String?, val trackCount: Int)
 data class ArtistPlays(val artist: String, val plays: Int)
 

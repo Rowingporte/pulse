@@ -18,6 +18,7 @@
 - File d'attente, aléatoire, répétition, fondu entre les titres
 - Hors connexion : télécharge un titre ou une liste, à la demande (Android et PC)
 - Favoris, playlists, historique
+- Like d'un album entier depuis sa page, et liste des albums dans les favoris
 
 ### ♾️ Découvrir
 - **Radio infinie** : quand la file se termine, Pulse enchaîne selon tes goûts du moment
