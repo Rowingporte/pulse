@@ -142,7 +142,10 @@ fun SearchScreen(
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("Titres, artistes, albums, playlists") },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Rounded.Close, "Effacer") } },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Rounded.Close, "Effacer") }
+                    else com.pulse.app.ui.components.RecognizeButton(main)
+                },
                 shape = RoundedCornerShape(28.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { vm.retry() }),

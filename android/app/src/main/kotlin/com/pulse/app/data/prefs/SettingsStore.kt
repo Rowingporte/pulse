@@ -34,6 +34,7 @@ class SettingsStore(private val context: Context) {
         val novelty = intPreferencesKey("novelty")
         val resumeAfterFocus = booleanPreferencesKey("resume_after_focus")
         val albumInfo = stringSetPreferencesKey("album_info")
+        val recognizeConsent = booleanPreferencesKey("recognize_consent")
         val theme = androidx.datastore.preferences.core.stringPreferencesKey("theme")
         val onboarded = booleanPreferencesKey("onboarded")
         val pending = androidx.datastore.preferences.core.stringPreferencesKey("pending_relink")
@@ -173,6 +174,12 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setTheme(key: String) {
         context.dataStore.edit { it[K.theme] = key }
+    }
+
+    val recognizeConsent: Flow<Boolean> = context.dataStore.data.map { it[K.recognizeConsent] ?: false }.distinctUntilChanged()
+
+    suspend fun setRecognizeConsent(ok: Boolean) {
+        context.dataStore.edit { it[K.recognizeConsent] = ok }
     }
 
     suspend fun setYoutubeEnabled(enabled: Boolean) {

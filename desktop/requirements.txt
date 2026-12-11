@@ -7,3 +7,4 @@ zeroconf
 ifaddr
 cryptography
 segno
+shazamio; sys_platform != "win32"

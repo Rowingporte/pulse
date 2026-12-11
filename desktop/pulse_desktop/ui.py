@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, Q
 
 from . import ASSETS, APP_NAME, app_icon, offline
 from . import IS_WINDOWS
+from .recognize import RecognizeError, available as recognize_available, listen_and_recognize
 if IS_WINDOWS:
     from .nobridge import Bridge
 else:
@@ -358,6 +359,11 @@ class MainWindow(QMainWindow):
         self.scope.addItems(["Cette liste", "Tout", "Local", "YouTube", "Audius", "SoundCloud"])
         top.addWidget(self.search, 1)
         top.addWidget(self.scope)
+        self.btn_recognize = QPushButton("♪ Reconnaître")
+        self.btn_recognize.setToolTip("Écoute le son de l'ordinateur (ou le micro) et trouve le titre")
+        self.btn_recognize.clicked.connect(self._recognize_menu)
+        self.btn_recognize.setVisible(not IS_WINDOWS and recognize_available())
+        top.addWidget(self.btn_recognize)
         center.addLayout(top)
 
         head = QHBoxLayout()
@@ -1137,6 +1143,59 @@ class MainWindow(QMainWindow):
             self._toggle_fav(self.player.queue.current)
 
     # -- player events --------------------------------------------------------------------------
+    def _recognize_menu(self):
+        if self.db.get("recognize_ok", "0") != "1":
+            ask = QMessageBox.question(
+                self, "Reconnaître un titre",
+                "Pulse enregistre quelques secondes de son et les envoie à Shazam pour trouver le titre.\n\n"
+                "C'est la seule fonction qui envoie du son hors de ton ordinateur. Elle passe par un accès non officiel à Shazam et peut cesser de marcher.\n\nContinuer ?")
+            if ask != QMessageBox.StandardButton.Yes:
+                return
+            self.db.set("recognize_ok", "1")
+        m = QMenu(self)
+        m.addAction("Son de l'ordinateur (vidéo, autre lecteur…)", lambda: self._recognize("output"))
+        m.addAction("Micro (musique dans la pièce)", lambda: self._recognize("mic"))
+        m.exec(self.btn_recognize.mapToGlobal(self.btn_recognize.rect().bottomLeft()))
+
+    def _recognize(self, source: str):
+        self.btn_recognize.setEnabled(False)
+        self.statusBar().showMessage("♪ J'écoute (je m'arrête dès que je trouve, 13 s maximum)…", 15000)
+        job = _Job(lambda: listen_and_recognize(source))
+        job.sig.done.connect(self._recognized)
+        jobs.start(job)
+
+    def _recognized(self, match, err: str):
+        self.btn_recognize.setEnabled(True)
+        if err or not match:
+            self.statusBar().showMessage(err or "♪ Titre non reconnu", 8000)
+            return
+        self.statusBar().showMessage(f"♪ {match.artist} — {match.title}", 8000)
+        job = _Job(lambda: next(iter(youtube_search(f"{match.artist} {match.title}", 5)), None))
+        job.sig.done.connect(lambda found, e, m=match: self._recognized_dialog(m, found, e))
+        jobs.start(job)
+
+    def _recognized_dialog(self, match, found, err: str):
+        track = replace(found, title=match.title, artist=match.artist, album=match.album or found.album, art=match.art or found.art) if found else None
+        box = QMessageBox(self)
+        box.setWindowTitle("Titre reconnu")
+        box.setText(f"<b>{match.title}</b><br>{match.artist}" + (f"<br>{match.album}" + (f" · {match.year}" if match.year else "") if match.album else ""))
+        play = box.addButton("▶ Lire", QMessageBox.ButtonRole.AcceptRole)
+        like = box.addButton("♥ Ajouter aux favoris", QMessageBox.ButtonRole.ActionRole)
+        box.addButton("Fermer", QMessageBox.ButtonRole.RejectRole)
+        if not track:
+            play.setEnabled(False)
+            like.setEnabled(False)
+            box.setInformativeText(err or "Introuvable sur YouTube")
+        box.exec()
+        clicked = box.clickedButton()
+        if track and clicked is play:
+            self.player.play_tracks([track], 0)
+        elif track and clicked is like:
+            self.db.set_favorites([track], True)
+            self.lan.notify_data_changed()
+            self.statusBar().showMessage(f"♥ Ajouté aux favoris : {match.title}", 5000)
+            self._on_track(self.player.queue.current)
+
     def _download(self, tracks: list[Track]):
         remote = [t for t in tracks if t.source != "local"]
         if not remote:

@@ -19,6 +19,7 @@
 - Hors connexion : télécharge un titre ou une liste, à la demande (Android et PC)
 - Favoris, playlists, historique
 - Like d'un album entier depuis sa page, et liste des albums dans les favoris
+- ♪ Reconnaître un titre : Pulse écoute (micro, ou son de l'ordinateur sur Linux), trouve le titre et propose de le lire ou de l'ajouter aux favoris
 
 ### ♾️ Découvrir
 - **Radio infinie** : quand la file se termine, Pulse enchaîne selon tes goûts du moment
@@ -73,7 +74,7 @@
 ### Windows 10 ou 11 (version bêta)
 Télécharge `Pulse-Setup.exe` et lance-le : l'installation se fait sans droits administrateur. Windows affichera « Windows a protégé votre ordinateur » parce que le programme n'est pas signé : clique sur **Informations complémentaires**, puis **Exécuter quand même**.
 
-Sur Windows, les touches multimédia, la pause automatique quand une autre appli joue, la pause si le casque est débranché et les enceintes multiples ne sont pas encore disponibles. Le reste fonctionne comme sur Linux.
+Sur Windows, les touches multimédia, la pause automatique quand une autre appli joue, la pause si le casque est débranché et les enceintes multiples et la reconnaissance de titre ne sont pas encore disponibles. Le reste fonctionne comme sur Linux.
 
 ### Linux (testé sur base Ubuntu)
 ```bash
@@ -92,9 +93,10 @@ Android : installe le nouvel APK par-dessus l'ancien, sans désinstaller. Window
 Télécharge le code du dépôt, ouvre `chrome://extensions`, active le mode développeur et charge le dossier `chrome-extension` avec « Charger l'extension non empaquetée ».
 
 ## Vie privée
-Pas de compte, pas de serveur Pulse, pas de statistiques envoyées : favoris, playlists et historique restent sur tes appareils. Les recherches et la musique en ligne passent bien sûr par les services concernés (YouTube, Audius, SoundCloud…). La liaison avec le téléphone est désactivée par défaut sur PC.
+Pas de compte, pas de serveur Pulse, pas de statistiques envoyées : favoris, playlists et historique restent sur tes appareils. Les recherches et la musique en ligne passent bien sûr par les services concernés (YouTube, Audius, SoundCloud…). La liaison avec le téléphone est désactivée par défaut sur PC. La seule fonction qui envoie du son hors de ton appareil est « Reconnaître un titre » : une empreinte de quelques secondes part vers Shazam, seulement quand tu le demandes et après ton accord.
 
 ## À savoir
+- L'accès à Shazam (reconnaissance de titre) n'est pas officiel non plus : il peut cesser de marcher.
 - L'accès à YouTube n'est pas officiel. Il enfreint probablement les conditions de YouTube, peut cesser de marcher du jour au lendemain, et certains titres restent indisponibles. À tes risques.
 - Sur PC, un titre YouTube peut mettre quelques secondes à démarrer.
 - Interface en français.

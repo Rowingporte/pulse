@@ -74,6 +74,53 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    sealed interface RecognizeUi {
+        data object Idle : RecognizeUi
+        data object Listening : RecognizeUi
+        data class Result(val match: com.pulse.app.recognize.SongMatch, val track: Track?) : RecognizeUi
+        data class Failed(val message: String) : RecognizeUi
+    }
+    val recognizeUi = kotlinx.coroutines.flow.MutableStateFlow<RecognizeUi>(RecognizeUi.Idle)
+    val recognizeConsent: StateFlow<Boolean> = c.settings.recognizeConsent.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    private var recognizeJob: kotlinx.coroutines.Job? = null
+
+    fun acceptRecognize() { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.settings.setRecognizeConsent(true) } }
+
+    fun startRecognize() {
+        recognizeJob?.cancel()
+        recognizeUi.value = RecognizeUi.Listening
+        recognizeJob = viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            recognizeUi.value = try {
+                val match = c.recognizer.identifyProgressively()
+                if (match == null) RecognizeUi.Failed("Titre non reconnu") else {
+                    val found = (c.search.searchRemote("${match.artist} ${match.title}") as? com.pulse.app.core.Resource.Success)?.data?.firstOrNull()
+                    RecognizeUi.Result(match, found?.copy(
+                        title = match.title, artist = match.artist, album = match.album.ifBlank { found.album },
+                        artworkUri = match.artworkUrl.ifBlank { found.artworkUri },
+                    ))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.pulse.app.recognize.RecognizeException) {
+                RecognizeUi.Failed(e.message ?: "Reconnaissance impossible")
+            } catch (e: Exception) {
+                RecognizeUi.Failed("Reconnaissance impossible : ${e.message}")
+            }
+        }
+    }
+
+    fun dismissRecognize() { recognizeJob?.cancel(); recognizeUi.value = RecognizeUi.Idle }
+
+    fun playRecognized(t: Track) { play(listOf(t), 0); recognizeUi.value = RecognizeUi.Idle }
+
+    fun likeRecognized(t: Track) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            c.library.setFavorites(listOf(t), true)
+            _messages.tryEmit("♥ Ajouté aux favoris : ${t.title}")
+            recognizeUi.value = RecognizeUi.Idle
+        }
+    }
+
     val albumInfo: StateFlow<Map<String, com.pulse.app.domain.AlbumInfo>> =
         c.settings.albumInfo.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
