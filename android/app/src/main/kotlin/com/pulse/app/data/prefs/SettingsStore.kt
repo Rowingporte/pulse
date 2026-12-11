@@ -35,6 +35,7 @@ class SettingsStore(private val context: Context) {
         val resumeAfterFocus = booleanPreferencesKey("resume_after_focus")
         val albumInfo = stringSetPreferencesKey("album_info")
         val recognizeConsent = booleanPreferencesKey("recognize_consent")
+        val recognizeBubble = booleanPreferencesKey("recognize_bubble")
         val theme = androidx.datastore.preferences.core.stringPreferencesKey("theme")
         val onboarded = booleanPreferencesKey("onboarded")
         val pending = androidx.datastore.preferences.core.stringPreferencesKey("pending_relink")
@@ -177,6 +178,12 @@ class SettingsStore(private val context: Context) {
     }
 
     val recognizeConsent: Flow<Boolean> = context.dataStore.data.map { it[K.recognizeConsent] ?: false }.distinctUntilChanged()
+
+    val recognizeBubble: Flow<Boolean> = context.dataStore.data.map { it[K.recognizeBubble] ?: false }.distinctUntilChanged()
+
+    suspend fun setRecognizeBubble(on: Boolean) {
+        context.dataStore.edit { it[K.recognizeBubble] = on }
+    }
 
     suspend fun setRecognizeConsent(ok: Boolean) {
         context.dataStore.edit { it[K.recognizeConsent] = ok }

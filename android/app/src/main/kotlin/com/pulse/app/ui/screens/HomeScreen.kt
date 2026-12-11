@@ -316,6 +316,21 @@ private fun SettingsDialog(main: MainViewModel, onOpenRemote: () -> Unit, onDism
                 SettingSwitch("Radio infinie ∞", "Génère la suite d'après vos derniers likes et skips quand la file se termine.", smart.autoplay) { main.setSmart(smart.copy(autoplay = it)) }
                 SettingSwitch("Normaliser le volume", "Applique le gain ReplayGain des fichiers (si présent dans les tags).", smart.normalize) { main.setSmart(smart.copy(normalize = it)) }
                 SettingSwitch("Reprendre après une vidéo", "Relance la musique quand une autre appli (vidéo, jeu) qui l'avait coupée s'arrête. Pas après une pause de ta part.", smart.resumeAfterFocus) { main.setSmart(smart.copy(resumeAfterFocus = it)) }
+                val bubble by main.bubbleEnabled.collectAsState()
+                val bubbleContext = androidx.compose.ui.platform.LocalContext.current
+                val bubbleGate = com.pulse.app.ui.components.rememberRecognizeGate(main)
+                SettingSwitch(
+                    "Bulle de reconnaissance", "Une bulle flottante, même par-dessus les autres applis : touche-la pour trouver le titre qui passe. Demande l'affichage par-dessus les autres applis.",
+                    bubble,
+                ) { on ->
+                    if (!on) {
+                        main.setBubble(false)
+                        com.pulse.app.recognize.BubbleService.stop(bubbleContext)
+                    } else if (!com.pulse.app.recognize.BubbleService.canShow(bubbleContext)) {
+                        main.notify("Autorise Pulse à s'afficher par-dessus les autres applis, puis réactive l'option")
+                        bubbleContext.startActivity(com.pulse.app.recognize.BubbleService.overlaySettings(bubbleContext))
+                    } else bubbleGate.request { main.setBubble(true); com.pulse.app.recognize.BubbleService.show(bubbleContext) }
+                }
                 SettingSwitch("Préférer ma version locale", "Joue le fichier local quand le même titre existe sur YouTube.", smart.preferLocal) { main.setSmart(smart.copy(preferLocal = it)) }
                 Column {
                     Text("Thème", style = MaterialTheme.typography.titleMedium)

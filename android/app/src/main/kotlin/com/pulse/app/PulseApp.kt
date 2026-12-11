@@ -76,6 +76,8 @@ class AppContainer(app: Application) {
         com.pulse.app.playback.OfflineStore(java.io.File(appContext.filesDir, "offline"), appScope, okHttp, { remoteSources }, radioMessages,
             remember = { library.remember(it) }, known = { database.tracks().all().map { it.toTrack() } })
     }
+    @Volatile var inForeground = false
+    val recognition by lazy { com.pulse.app.recognize.RecognizeController(appScope, recognizer, search, library, player, radioMessages) }
     val recognizer by lazy { com.pulse.app.recognize.Recognizer(com.pulse.app.recognize.ShazamClient(okHttp)) }
     val playlists by lazy { PlaylistRepository(database, onChange = notifyChanged) }
     val search by lazy { SearchRepository(database, remoteSources, settings::albumInfoNow) }

@@ -20,6 +20,7 @@
 - Favoris, playlists, historique
 - Like d'un album entier depuis sa page, et liste des albums dans les favoris
 - ♪ Reconnaître un titre : Pulse écoute (micro, ou son de l'ordinateur sur Linux), trouve le titre et propose de le lire ou de l'ajouter aux favoris
+- Sur Android, une bulle flottante (le logo Pulse animé) reste par-dessus les autres applis : touche-la pour reconnaître le titre qui passe, sans quitter ce que tu fais (à activer dans les réglages)
 
 ### ♾️ Découvrir
 - **Radio infinie** : quand la file se termine, Pulse enchaîne selon tes goûts du moment

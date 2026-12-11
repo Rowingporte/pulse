@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -32,6 +33,20 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        val container = (application as PulseApp).container
+        container.inForeground = true
+        lifecycleScope.launch {
+            if (container.settings.recognizeBubble.first() && com.pulse.app.recognize.BubbleService.canShow(this@MainActivity)) com.pulse.app.recognize.BubbleService.show(this@MainActivity)
+        }
+    }
+
+    override fun onStop() {
+        (application as PulseApp).container.inForeground = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -46,7 +61,7 @@ class MainActivity : ComponentActivity() {
                 val onboarded by remember { onboardedState(container) }.collectAsState(initial = null)
                 val scope = rememberCoroutineScope()
                 when (onboarded) {
-                    true -> PulseRoot(main)
+                    true -> { PulseRoot(main); com.pulse.app.ui.components.RecognizeDialogs(main) }
                     false -> OnboardingScreen(main) { scope.launch { container.settings.setOnboarded() } }
                     null -> Unit
                 }

@@ -28,27 +28,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.pulse.app.recognize.BubbleService
+import com.pulse.app.recognize.RecognizeState
 import com.pulse.app.ui.MainViewModel
 
-/** Microphone button that identifies the song playing around you, with its consent, listening and result dialogs. */
+/** Asks for the user's agreement (sound goes to Shazam) and the microphone permission once, then runs the action. */
+class RecognizeGate(val request: (then: () -> Unit) -> Unit)
+
 @Composable
-fun RecognizeButton(main: MainViewModel) {
+fun rememberRecognizeGate(main: MainViewModel): RecognizeGate {
     val context = LocalContext.current
     val consent by main.recognizeConsent.collectAsState()
-    val state by main.recognizeUi.collectAsState()
     var asking by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) main.startRecognize() else main.notify("Permission du micro refusée")
+        val action = pending
+        pending = null
+        if (granted) action?.invoke() else main.notify("Permission du micro refusée")
     }
-    fun begin() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) main.startRecognize()
-        else permission.launch(Manifest.permission.RECORD_AUDIO)
+    fun withMic(action: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
+        else { pending = action; permission.launch(Manifest.permission.RECORD_AUDIO) }
     }
-
-    IconButton(onClick = { if (consent) begin() else asking = true }) { Icon(Icons.Rounded.Mic, "Reconnaître un titre") }
-
     if (asking) AlertDialog(
-        onDismissRequest = { asking = false },
+        onDismissRequest = { asking = false; pending = null },
         title = { Text("Reconnaître un titre") },
         text = {
             Text(
@@ -56,13 +59,32 @@ fun RecognizeButton(main: MainViewModel) {
                     "C'est la seule fonction qui envoie des données sonores hors de ton téléphone. Elle passe par un accès non officiel à Shazam et peut cesser de marcher.",
             )
         },
-        confirmButton = { TextButton(onClick = { asking = false; main.acceptRecognize(); begin() }) { Text("Continuer") } },
-        dismissButton = { TextButton(onClick = { asking = false }) { Text("Annuler") } },
+        confirmButton = { TextButton(onClick = { asking = false; main.acceptRecognize(); pending?.let { action -> withMic(action) } }) { Text("Continuer") } },
+        dismissButton = { TextButton(onClick = { asking = false; pending = null }) { Text("Annuler") } },
     )
+    return remember(consent) {
+        RecognizeGate { action -> if (consent) withMic(action) else { pending = action; asking = true } }
+    }
+}
 
+/** Microphone button of the search bar: listens through the floating bubble when allowed, or in a dialog otherwise. */
+@Composable
+fun RecognizeButton(main: MainViewModel) {
+    val context = LocalContext.current
+    val gate = rememberRecognizeGate(main)
+    IconButton(onClick = {
+        gate.request { if (BubbleService.canShow(context)) BubbleService.listen(context, persistent = main.bubbleEnabled.value) else main.startRecognize() }
+    }) { Icon(Icons.Rounded.Mic, "Reconnaître un titre") }
+}
+
+/** In-app answers: the result (a bit more visible than over other apps) and, without the overlay permission, the listening dialog. */
+@Composable
+fun RecognizeDialogs(main: MainViewModel) {
+    val context = LocalContext.current
+    val state by main.recognizeUi.collectAsState()
     when (val s = state) {
-        MainViewModel.RecognizeUi.Idle -> Unit
-        MainViewModel.RecognizeUi.Listening -> AlertDialog(
+        RecognizeState.Idle -> Unit
+        RecognizeState.Listening -> if (!BubbleService.canShow(context)) AlertDialog(
             onDismissRequest = { main.dismissRecognize() },
             title = { Text("J'écoute…") },
             text = {
@@ -73,14 +95,14 @@ fun RecognizeButton(main: MainViewModel) {
             },
             confirmButton = { TextButton(onClick = { main.dismissRecognize() }) { Text("Annuler") } },
         )
-        is MainViewModel.RecognizeUi.Failed -> AlertDialog(
+        is RecognizeState.Failed -> AlertDialog(
             onDismissRequest = { main.dismissRecognize() },
             title = { Text("Reconnaissance") },
             text = { Text(s.message) },
             confirmButton = { TextButton(onClick = { main.startRecognize() }) { Text("Réessayer") } },
             dismissButton = { TextButton(onClick = { main.dismissRecognize() }) { Text("Fermer") } },
         )
-        is MainViewModel.RecognizeUi.Result -> AlertDialog(
+        is RecognizeState.Result -> AlertDialog(
             onDismissRequest = { main.dismissRecognize() },
             title = { Text("Titre reconnu") },
             text = {
