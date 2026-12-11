@@ -50,9 +50,10 @@ class BubbleService : Service() {
     private var bubble: BubbleView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var card: View? = null
-    private var persistent = false
+    private var overlay = false
     private var collecting = false
     private val hideCard = Runnable { controller.dismiss() }
+    private val endSession = Runnable { if (controller.state.value == RecognizeState.Idle) stopSelf() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -68,30 +69,62 @@ class BubbleService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startInForeground()
-        if (!Settings.canDrawOverlays(this)) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_CANCEL -> controller.dismiss()
+            ACTION_PLAY -> (controller.state.value as? RecognizeState.Result)?.track?.let { controller.play(it) }
+            ACTION_LIKE -> (controller.state.value as? RecognizeState.Result)?.track?.let { controller.like(it) }
         }
-        persistent = intent?.getBooleanExtra(EXTRA_PERSISTENT, false) ?: false
-        ensureBubble()
+        overlay = Settings.canDrawOverlays(this)
+        startInForeground(controller.state.value)
+        scheduleEnd()
+        if (overlay) ensureBubble()
         if (!collecting) {
             collecting = true
             scope.launch { controller.state.collect { render(it) } }
-            scope.launch { (application as PulseApp).container.settings.recognizeBubble.collect { on -> persistent = on; if (!on) settleIfIdle() } }
         }
-        if (intent?.action == ACTION_LISTEN) controller.start()
+        if (intent?.action == ACTION_LISTEN && controller.state.value != RecognizeState.Listening) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) controller.start()
+            else Toast.makeText(this, "Ouvre Pulse pour autoriser le micro", Toast.LENGTH_LONG).show()
+        }
         return START_NOT_STICKY
     }
 
-    private fun startInForeground() {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Bulle de reconnaissance", NotificationManager.IMPORTANCE_MIN))
-        val stop = PendingIntent.getService(this, 1, Intent(this, BubbleService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+    private fun pending(action: String, code: Int) =
+        PendingIntent.getService(this, code, Intent(this, BubbleService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun buildNotification(state: RecognizeState): Notification {
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_pulse).setContentTitle("Bulle de reconnaissance").setContentText("Touche la bulle pour trouver un titre")
-            .setContentIntent(open).addAction(Notification.Action.Builder(null, "Fermer", stop).build()).setOngoing(true).build()
+        val builder = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_pulse).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_STATUS)
+        fun action(label: String, intent: PendingIntent) = builder.addAction(Notification.Action.Builder(null, label, intent).build())
+        val inApp = (application as PulseApp).container.inForeground
+        when {
+            state == RecognizeState.Listening -> {
+                builder.setContentTitle("J'écoute…").setContentText("Approche le téléphone de la musique").setProgress(0, 0, true)
+                action("Annuler", pending(ACTION_CANCEL, 3))
+            }
+            state is RecognizeState.Result && !inApp -> {
+                builder.setContentTitle(state.match.title).setContentText(state.match.artist)
+                if (state.track != null) { action("▶ Lire", pending(ACTION_PLAY, 4)); action("♥ Favoris", pending(ACTION_LIKE, 5)) }
+                action("✕", pending(ACTION_CANCEL, 3))
+            }
+            state is RecognizeState.Failed && !inApp -> {
+                builder.setContentTitle(state.message).setContentText("Rapproche le téléphone de la musique")
+                action("Réessayer", pending(ACTION_LISTEN, 6))
+            }
+            else -> {
+                builder.setContentTitle("Reconnaître un titre").setContentText(if (overlay) "Touche la bulle, ou ce bouton" else "Touche le bouton pour trouver le titre qui passe")
+                action("♪ Reconnaître", pending(ACTION_LISTEN, 6))
+                action("Fermer", pending(ACTION_STOP, 1))
+            }
+        }
+        return builder.build()
+    }
+
+    private fun startInForeground(state: RecognizeState) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Reconnaissance de titre", NotificationManager.IMPORTANCE_LOW))
+        val notification = buildNotification(state)
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(NOTIFICATION_ID, notification)
     }
@@ -160,17 +193,20 @@ class BubbleService : Service() {
     private fun render(state: RecognizeState) {
         handler.removeCallbacks(hideCard)
         bubble?.listening = state == RecognizeState.Listening
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(state))
         val inApp = (application as PulseApp).container.inForeground
         when (state) {
-            RecognizeState.Idle -> { removeCard(); settleIfIdle() }
-            RecognizeState.Listening -> removeCard()
-            is RecognizeState.Result -> if (inApp) removeCard() else { showCard(state); handler.postDelayed(hideCard, 12_000) }
-            is RecognizeState.Failed -> if (inApp) removeCard() else { showCard(state); handler.postDelayed(hideCard, 4_000) }
+            RecognizeState.Idle -> { removeCard(); scheduleEnd() }
+            RecognizeState.Listening -> { removeCard(); handler.removeCallbacks(endSession) }
+            is RecognizeState.Result -> if (inApp) removeCard() else { if (overlay) showCard(state); handler.postDelayed(hideCard, if (overlay) 12_000 else 25_000) }
+            is RecognizeState.Failed -> if (inApp) removeCard() else { if (overlay) showCard(state); handler.postDelayed(hideCard, 5_000) }
         }
     }
 
-    private fun settleIfIdle() {
-        if (!persistent && controller.state.value == RecognizeState.Idle) stopSelf()
+    /** The service only lives for a session: it ends [SESSION_MS] after the last use, so nothing stays running (or shown) for good. */
+    private fun scheduleEnd() {
+        handler.removeCallbacks(endSession)
+        handler.postDelayed(endSession, SESSION_MS)
     }
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
@@ -231,6 +267,7 @@ class BubbleService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(hideCard)
+        handler.removeCallbacks(endSession)
         removeCard()
         bubble?.let { runCatching { windows.removeView(it) } }
         bubble = null
@@ -242,22 +279,22 @@ class BubbleService : Service() {
         private const val CHANNEL = "recognize_bubble"
         private const val NOTIFICATION_ID = 42
         private const val ACTION_LISTEN = "com.pulse.app.bubble.LISTEN"
-        private const val ACTION_SHOW = "com.pulse.app.bubble.SHOW"
         private const val ACTION_STOP = "com.pulse.app.bubble.STOP"
-        private const val EXTRA_PERSISTENT = "persistent"
+        private const val ACTION_CANCEL = "com.pulse.app.bubble.CANCEL"
+        private const val ACTION_PLAY = "com.pulse.app.bubble.PLAY"
+        private const val ACTION_LIKE = "com.pulse.app.bubble.LIKE"
 
         fun canShow(context: Context) = Settings.canDrawOverlays(context)
 
-        fun show(context: Context) = start(context, Intent(context, BubbleService::class.java).setAction(ACTION_SHOW).putExtra(EXTRA_PERSISTENT, true))
+        private const val SESSION_MS = 10 * 60 * 1000L
 
-        fun listen(context: Context, persistent: Boolean) = start(context, Intent(context, BubbleService::class.java).setAction(ACTION_LISTEN).putExtra(EXTRA_PERSISTENT, persistent))
+        /** Starts listening and opens a session: a notification with a "Reconnaître" button that stays 10 minutes after the last use. */
+        fun listen(context: Context): Boolean = start(context, Intent(context, BubbleService::class.java).setAction(ACTION_LISTEN))
 
         fun stop(context: Context) { context.stopService(Intent(context, BubbleService::class.java)) }
 
         fun overlaySettings(context: Context) = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        private fun start(context: Context, intent: Intent) {
-            runCatching { ContextCompat.startForegroundService(context, intent) }
-        }
+        private fun start(context: Context, intent: Intent): Boolean = runCatching { ContextCompat.startForegroundService(context, intent) }.isSuccess
     }
 }

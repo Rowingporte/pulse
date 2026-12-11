@@ -5,7 +5,13 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -73,7 +79,7 @@ fun RecognizeButton(main: MainViewModel) {
     val context = LocalContext.current
     val gate = rememberRecognizeGate(main)
     IconButton(onClick = {
-        gate.request { if (BubbleService.canShow(context)) BubbleService.listen(context, persistent = main.bubbleEnabled.value) else main.startRecognize() }
+        gate.request { if (!BubbleService.listen(context)) main.startRecognize() }
     }) { Icon(Icons.Rounded.Mic, "Reconnaître un titre") }
 }
 
@@ -84,7 +90,7 @@ fun RecognizeDialogs(main: MainViewModel) {
     val state by main.recognizeUi.collectAsState()
     when (val s = state) {
         RecognizeState.Idle -> Unit
-        RecognizeState.Listening -> if (!BubbleService.canShow(context)) AlertDialog(
+        RecognizeState.Listening -> if (!BubbleService.canShow(context) && !main.bubbleEnabled.value) AlertDialog(
             onDismissRequest = { main.dismissRecognize() },
             title = { Text("J'écoute…") },
             text = {
@@ -120,6 +126,49 @@ fun RecognizeDialogs(main: MainViewModel) {
                 }
             },
             dismissButton = { TextButton(onClick = { main.dismissRecognize() }) { Text("Fermer") } },
+        )
+    }
+}
+
+/** The bubble inside Pulse itself (no special permission): drag it along the edge, tap it to listen. It is the same animated logo as the overlay one. */
+@Composable
+fun InAppBubble(main: MainViewModel) {
+    val context = LocalContext.current
+    val enabled by main.bubbleEnabled.collectAsState()
+    if (!enabled || BubbleService.canShow(context)) return
+    val state by main.recognizeUi.collectAsState()
+    val gate = rememberRecognizeGate(main)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val canvas = 84.dp
+    val core = with(density) { 50.dp.toPx() }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+        val sizePx = with(density) { canvas.toPx() }
+        val edge = (sizePx - core) / 2f
+        var x by remember(widthPx) { mutableStateOf(widthPx - sizePx + edge) }
+        var y by remember(heightPx) { mutableStateOf(heightPx * 0.38f) }
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { com.pulse.app.recognize.BubbleView(it, core) },
+            update = { it.listening = state == RecognizeState.Listening },
+            modifier = Modifier
+                .offset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }
+                .size(canvas)
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        if (state == RecognizeState.Listening) main.dismissRecognize() else gate.request { if (!BubbleService.listen(context)) main.startRecognize() }
+                    }
+                }
+                .pointerInput(widthPx) {
+                    detectDragGestures(onDragEnd = {
+                        x = if (x + sizePx / 2 < widthPx / 2) -edge else widthPx - sizePx + edge
+                        y = y.coerceIn(0f, heightPx - sizePx)
+                    }) { change, drag ->
+                        change.consume()
+                        x += drag.x
+                        y += drag.y
+                    }
+                },
         )
     }
 }
