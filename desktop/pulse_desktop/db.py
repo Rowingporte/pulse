@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS playlist_tracks(playlist_id INTEGER REFERENCES playli
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, track_id TEXT, played_at REAL);
 CREATE TABLE IF NOT EXISTS queue_items(position INTEGER PRIMARY KEY, track_id TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS recognized(at REAL, title TEXT, artist TEXT, album TEXT, track_id TEXT);
 CREATE TABLE IF NOT EXISTS album_info(artist TEXT, album TEXT, total INTEGER, liked INTEGER, PRIMARY KEY(artist, album));
 """
 
@@ -161,6 +162,24 @@ class Database:
     def favorite_albums(self) -> list[dict]:
         from .albums import favorite_albums
         return favorite_albums(self.favorites(), self.album_infos())
+
+    def add_recognized(self, title: str, artist: str, album: str, track: Track | None) -> None:
+        if track:
+            self.remember([track])
+        self.c.execute("INSERT INTO recognized VALUES(?,?,?,?,?)", (time.time(), title, artist, album, track.id if track else ""))
+        self.c.execute("DELETE FROM recognized WHERE rowid NOT IN (SELECT rowid FROM recognized ORDER BY at DESC LIMIT 300)")
+        self.c.commit()
+
+    def recognized(self) -> list[tuple[float, str, str, str, Track | None]]:
+        rows = list(self.c.execute("SELECT at, title, artist, album, track_id FROM recognized ORDER BY at DESC"))
+        known = {t.id: t for t in self.tracks_by_ids([r[4] for r in rows if r[4]])}
+        return [(at, title, artist, album, known.get(tid)) for at, title, artist, album, tid in rows]
+
+    def tracks_by_ids(self, ids: list[str]) -> list[Track]:
+        if not ids:
+            return []
+        marks = ",".join("?" * len(ids))
+        return [_row(r) for r in self.c.execute(f"SELECT {_COLS} FROM tracks t WHERE t.id IN ({marks})", ids)]
 
     def favorites(self) -> list[Track]:
         q = f"SELECT {_COLS} FROM favorites f JOIN tracks t ON t.id=f.track_id WHERE f.deleted=0 ORDER BY f.added_at DESC"

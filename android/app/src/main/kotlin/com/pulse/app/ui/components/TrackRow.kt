@@ -75,7 +75,7 @@ fun TrackRow(
         Artwork(track.artworkUri, 52.dp)
         Column(Modifier.weight(1f)) {
             Text(
-                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                track.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isCurrent) PulseColors.Violet else MaterialTheme.colorScheme.onSurface,
             )

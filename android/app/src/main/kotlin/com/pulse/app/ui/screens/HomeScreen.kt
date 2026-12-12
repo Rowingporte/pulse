@@ -297,7 +297,7 @@ private fun ShortcutCard(track: Track, modifier: Modifier, onClick: () -> Unit) 
 fun CoverCard(artwork: String?, title: String, subtitle: String, onClick: () -> Unit) {
     Column(Modifier.width(140.dp).clip(RoundedCornerShape(com.pulse.app.ui.theme.PulseColors.r(10).dp)).clickable(onClick = onClick)) {
         Artwork(artwork, 140.dp, shape = RoundedCornerShape(com.pulse.app.ui.theme.PulseColors.r(10).dp))
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
         Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

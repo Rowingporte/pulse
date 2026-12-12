@@ -28,6 +28,7 @@ class RecognizeController(
     private val library: LibraryRepository,
     private val player: PlaybackController,
     private val messages: MutableSharedFlow<String>,
+    private val onRecognized: suspend (SongMatch, Track?) -> Unit = { _, _ -> },
 ) {
     private val _state = MutableStateFlow<RecognizeState>(RecognizeState.Idle)
     val state: StateFlow<RecognizeState> = _state
@@ -41,10 +42,12 @@ class RecognizeController(
                 val match = recognizer.identifyProgressively()
                 if (match == null) RecognizeState.Failed("Titre non reconnu") else {
                     val found = (search.searchRemote("${match.artist} ${match.title}") as? Resource.Success)?.data?.firstOrNull()
-                    RecognizeState.Result(match, found?.copy(
+                    val track = found?.copy(
                         title = match.title, artist = match.artist, album = match.album.ifBlank { found.album },
                         artworkUri = match.artworkUrl.ifBlank { found.artworkUri },
-                    ))
+                    )
+                    runCatching { onRecognized(match, track) }
+                    RecognizeState.Result(match, track)
                 }
             } catch (e: CancellationException) {
                 throw e

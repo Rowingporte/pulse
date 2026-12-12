@@ -77,7 +77,15 @@ class AppContainer(app: Application) {
             remember = { library.remember(it) }, known = { database.tracks().all().map { it.toTrack() } })
     }
     @Volatile var inForeground = false
-    val recognition by lazy { com.pulse.app.recognize.RecognizeController(appScope, recognizer, search, library, player, radioMessages) }
+    val recognition by lazy {
+        com.pulse.app.recognize.RecognizeController(appScope, recognizer, search, library, player, radioMessages) { match, track ->
+            if (track != null) library.remember(listOf(track))
+            settings.addRecognized(com.pulse.app.data.prefs.SettingsStore.Recognized(System.currentTimeMillis(), match.title, match.artist, match.album, track?.id.orEmpty()))
+        }
+    }
+    /** Text shared to Pulse from another app (a link or a sentence), picked up by the UI. */
+    val shared = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val links by lazy { com.pulse.app.data.source.LinkImport(okHttp, youtube) { remoteSources.filterIsInstance<com.pulse.app.data.source.BandcampSource>().firstOrNull() } }
     val recognizer by lazy { com.pulse.app.recognize.Recognizer(com.pulse.app.recognize.ShazamClient(okHttp)) }
     val playlists by lazy { PlaylistRepository(database, onChange = notifyChanged) }
     val search by lazy { SearchRepository(database, remoteSources, settings::albumInfoNow) }

@@ -99,6 +99,34 @@ class YouTubeSource(client: OkHttpClient) : MusicSource {
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
+    /** A YouTube / YouTube Music playlist link: its name and tracks (several pages, up to [limit]). */
+    fun playlist(url: String, limit: Int = 500): Pair<String, List<Track>> = try {
+        val service = ServiceList.YouTube
+        val info = PlaylistInfo.getInfo(service, url)
+        val items = info.relatedItems.filterIsInstance<StreamInfoItem>().toMutableList()
+        var page = info.nextPage
+        while (page != null && items.size < limit) {
+            val more = PlaylistInfo.getMoreItems(service, url, page)
+            items += more.items.filterIsInstance<StreamInfoItem>()
+            page = more.nextPage
+        }
+        info.name to items.mapNotNull { it.toTrack() }.take(limit)
+    } catch (t: Throwable) {
+        throw t.toYoutubeException()
+    }
+
+    /** A single YouTube video link as a track. */
+    fun video(url: String): Track? = try {
+        val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+        Track(
+            id = Track.youtubeId(info.id), source = SourceType.YOUTUBE, title = info.name,
+            artist = (info.uploaderName ?: "").removeSuffix(" - Topic"), album = "",
+            durationMs = info.duration * 1000, artworkUri = info.thumbnails.maxByOrNull { it.height }?.url, uri = "https://www.youtube.com/watch?v=${info.id}",
+        )
+    } catch (t: Throwable) {
+        throw t.toYoutubeException()
+    }
+
     private fun runSearch(query: String, filter: String): List<Track> {
         val service = ServiceList.YouTube
         val handler = service.searchQHFactory.fromQuery(query, listOf(filter), "")

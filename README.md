@@ -19,6 +19,9 @@
 - Hors connexion : télécharge un titre ou une liste, à la demande (Android et PC)
 - Favoris, playlists, historique
 - Like d'un album entier depuis sa page, et liste des albums dans les favoris
+- Partager vers Pulse : un lien Spotify, Deezer, YouTube, Shazam, SoundCloud ou Bandcamp partagé depuis une autre appli (ou collé dans la recherche sur PC) retrouve le morceau
+- Import de playlists Spotify, Deezer et YouTube (sur Spotify, jusqu'à environ 100 titres)
+- Liste des titres reconnus
 - ♪ Reconnaître un titre : Pulse écoute (micro, ou son de l'ordinateur sur Linux), trouve le titre et propose de le lire ou de l'ajouter aux favoris
 - Sur Android, une bulle animée (le logo Pulse) dans l'app pour reconnaître le titre qui passe, et une notification avec un bouton qui reste 10 minutes après usage pour réessayer depuis une autre appli (à activer dans les réglages)
 
@@ -94,7 +97,7 @@ Android : installe le nouvel APK par-dessus l'ancien, sans désinstaller. Window
 Télécharge le code du dépôt, ouvre `chrome://extensions`, active le mode développeur et charge le dossier `chrome-extension` avec « Charger l'extension non empaquetée ».
 
 ## Vie privée
-Pas de compte, pas de serveur Pulse, pas de statistiques envoyées : favoris, playlists et historique restent sur tes appareils. Les recherches et la musique en ligne passent bien sûr par les services concernés (YouTube, Audius, SoundCloud…). La liaison avec le téléphone est désactivée par défaut sur PC. La seule fonction qui envoie du son hors de ton appareil est « Reconnaître un titre » : une empreinte de quelques secondes part vers Shazam, seulement quand tu le demandes et après ton accord.
+Pas de compte, pas de serveur Pulse, pas de statistiques envoyées : favoris, playlists et historique restent sur tes appareils. Les recherches et la musique en ligne passent bien sûr par les services concernés (YouTube, Audius, SoundCloud…). La liaison avec le téléphone est désactivée par défaut sur PC. La seule fonction qui envoie du son hors de ton appareil est « Reconnaître un titre » : une empreinte de quelques secondes part vers Shazam, seulement quand tu le demandes et après ton accord. Partager ou importer un lien Spotify ou Deezer lit uniquement la page publique de ce lien.
 
 ## À savoir
 - L'accès à Shazam (reconnaissance de titre) n'est pas officiel non plus : il peut cesser de marcher.

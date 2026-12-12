@@ -149,7 +149,9 @@ def web_source_of(url: str) -> str:
 
 def is_web_url(text: str) -> bool:
     t = text.strip().lower()
-    return t.startswith(("http://", "https://")) and " " not in t and not any(h in t for h in ("youtube.com", "youtu.be"))
+    if not t.startswith(("http://", "https://")) or " " in t:
+        return False
+    return not any(h in t for h in ("youtube.com", "youtu.be")) or "list=" in t
 
 
 def web_track_id(url: str) -> str:

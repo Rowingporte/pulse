@@ -84,6 +84,7 @@ private enum class LibTab(val label: String, val icon: ImageVector) {
     LOCAL("Fichiers locaux", Icons.Rounded.FolderOpen),
     HISTORY("Historique", Icons.Rounded.History),
     DOWNLOADS("Téléchargés", Icons.Rounded.History),
+    RECOGNIZED("Reconnus", Icons.Rounded.History),
 }
 
 @Composable
@@ -109,6 +110,8 @@ fun LibraryScreen(
     val downloads by main.offlineState.collectAsState()
     val saved by androidx.compose.runtime.produceState(emptyList<Track>(), downloads.revision) { value = main.offlineTracks() }
     val selection = com.pulse.app.ui.components.rememberSelection(tabName)
+    val recognized by main.recognizedHistory.collectAsState()
+    var importing by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(tab) { filter = "" }
@@ -151,6 +154,24 @@ fun LibraryScreen(
         LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding + 16.dp)) {
             when (tab) {
                 LibTab.DOWNLOADS -> downloadsSection(main, downloads, saved.f(), player.current?.id, favIds)
+                LibTab.RECOGNIZED -> {
+                    val list = recognized.filter { (e, _) -> words.isEmpty() || words.all { w -> "${e.title} ${e.artist} ${e.album}".lowercase().contains(w) } }
+                    val playable = list.mapNotNull { it.second }
+                    if (list.isEmpty()) item { EmptyState(Icons.Rounded.History, "Aucun titre reconnu", "Utilise le micro de la recherche ou la bulle pour reconnaître le titre qui passe.") }
+                    else if (playable.isNotEmpty()) item { PlayAllBar(playable, main) }
+                    items(list.size, key = { "r${list[it].first.at}" }) { i ->
+                        val (entry, track) = list[i]
+                        val whenText = java.text.SimpleDateFormat("dd/MM à HH:mm", java.util.Locale.FRANCE).format(java.util.Date(entry.at))
+                        if (track != null) {
+                            TrackRow(track, main, player.current?.id == track.id, track.id in favIds, reason = "Reconnu le $whenText · ${entry.artist}") { main.play(playable, playable.indexOf(track)) }
+                        } else Column(
+                            Modifier.fillMaxWidth().clickable { main.openShared("${entry.artist} ${entry.title}") }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                            Text("${entry.artist} · reconnu le $whenText · introuvable sur YouTube, touche pour chercher", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 LibTab.FAVORITES -> {
                     val list = favs.f()
                     if (list.isEmpty()) item {
@@ -181,6 +202,15 @@ fun LibraryScreen(
                         ) {
                             Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
                             Text("Créer une playlist", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { importing = true }.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlaylistPlay, null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Importer une playlist (Spotify, Deezer, YouTube)", style = MaterialTheme.typography.titleMedium)
                         }
                     }
                     if (list.isEmpty()) item { EmptyState(Icons.Rounded.PlaylistPlay, "Aucune playlist", "Créez votre première playlist pour y ranger vos titres.") }
@@ -216,6 +246,7 @@ fun LibraryScreen(
         }
     }
     }
+    if (importing) NameDialog("Colle le lien de la playlist", "", "Importer", { importing = false }) { importing = false; main.openShared(it) }
     if (creating) NameDialog("Nouvelle playlist", "", "Créer", { creating = false }) { creating = false; vm.createPlaylist(it) }
 }
 

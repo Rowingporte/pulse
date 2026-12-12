@@ -2,8 +2,10 @@
 Uses the unofficial Shazam client (shazamio): it can stop working without notice."""
 from __future__ import annotations
 
+import array
 import asyncio
 import logging
+import math
 import shutil
 import subprocess
 import tempfile
@@ -110,7 +112,17 @@ def write_wav(data: bytes) -> Path:
     return path
 
 
-def listen_and_recognize(source: str = "output", window: float = 6, longest: float = 13) -> Match | None:
+def is_silent(pcm: bytes, threshold: float = 40.0) -> bool:
+    """Mono 16-bit little-endian samples whose loudness is too low to be music: asking Shazam would only waste time."""
+    samples = array.array("h")
+    samples.frombytes(pcm[:len(pcm) // 2 * 2])
+    if not samples:
+        return True
+    return math.sqrt(sum(s * s for s in samples) / len(samples)) < threshold
+
+
+def listen_and_recognize(source: str = "output", window: float = 6, longest: float = 13, cancel: threading.Event | None = None,
+                         budget: float = 22) -> Match | None:
     """Listens and asks Shazam as soon as there is enough sound (4 s), again every 2 s with the latest `window` seconds,
     until it answers or `longest` seconds have passed."""
     if not available():
@@ -129,17 +141,24 @@ def listen_and_recognize(source: str = "output", window: float = 6, longest: flo
 
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
+    started = time.time()
     try:
         for seconds in attempt_times(longest=longest):
             needed = int(RATE * 2 * seconds)
             deadline = time.time() + seconds + 6
             while len(data) < needed:
+                if cancel is not None and cancel.is_set():
+                    return None
                 if not reader.is_alive() or time.time() > deadline:
                     raise RecognizeError("Aucun son enregistré")
                 time.sleep(0.05)
+            if time.time() - started > budget:
+                break
             tail = bytes(data[max(0, len(data) - int(RATE * 2 * window)):len(data) // 2 * 2])
-            match = recognize(write_wav(tail))
-            if match:
+            if is_silent(tail):
+                continue
+            match = recognize(write_wav(tail), timeout=10)
+            if match or (cancel is not None and cancel.is_set()):
                 return match
         return None
     finally:

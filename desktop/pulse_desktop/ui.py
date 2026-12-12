@@ -7,8 +7,8 @@ import time
 from pathlib import Path
 
 import vlc
-from PyQt6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QImage, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QAction, QColor, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkDiskCache, QNetworkRequest
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView,
                              QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, Q
                              QFrame)
 
 from . import ASSETS, APP_NAME, app_icon, offline
+import threading
 from . import IS_WINDOWS
 from .recognize import RecognizeError, available as recognize_available, listen_and_recognize
 if IS_WINDOWS:
@@ -35,6 +36,7 @@ from .model import REPEAT_OFF, REPEAT_ONE, Track, fmt_time
 from .player import Player
 from . import jobs
 from . import reco as R
+from . import links
 from .sources import WARMER, SourceError, audius_search, find_album, soundcloud_search, is_web_url, scan_paths, web_import, youtube_find, youtube_radio, youtube_search
 from . import style
 from .style import MUTED, THEMES, qss
@@ -55,6 +57,26 @@ class _Job(QRunnable):
             self.sig.done.emit(None, str(e))
         except Exception as e:
             self.sig.done.emit(None, f"Erreur : {e}")
+
+
+class _ImportJob(QRunnable):
+    """Finds the tracks of an imported playlist on YouTube one by one, reporting each as it goes."""
+    class _Sig(QObject):
+        found = pyqtSignal(int, int, object)
+        done = pyqtSignal(object, str)
+
+    def __init__(self, wanted):
+        super().__init__()
+        self.wanted, self.sig = wanted, _ImportJob._Sig()
+
+    def run(self):
+        for i, w in enumerate(self.wanted, 1):
+            try:
+                track = links.match(w, youtube_search)
+            except Exception:
+                track = None
+            self.sig.found.emit(i, len(self.wanted), track)
+        self.sig.done.emit(None, "")
 
 
 class Covers(QObject):
@@ -149,7 +171,7 @@ class Covers(QObject):
 
 
 SOURCE_LABELS = {"youtube": "YouTube", "local": "Local", "bandcamp": "Bandcamp", "web": "Web", "audius": "Audius", "soundcloud": "SoundCloud"}
-LIST_VIEWS = ("favorites", "library", "playlist", "history", "downloads", "fav_albums", "fav_album")
+LIST_VIEWS = ("favorites", "library", "playlist", "history", "downloads", "fav_albums", "fav_album", "recognized")
 COLS = ["", "Titre", "Artiste", "Album", "Source", "Durée", "Pourquoi", "", ""]   # last two: ♥ and ⏭ quick actions (search results)
 
 
@@ -166,6 +188,24 @@ class ClickLabel(QLabel):
         if e.button() == Qt.MouseButton.LeftButton and self.text():
             self.clicked.emit()
         super().mousePressEvent(e)
+
+
+class ElideLabel(QLabel):
+    """A one-line label that never asks for more width than it gets: a long text ends with "…" instead of widening the window."""
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        return QSize(0, hint.height())
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        return QSize(min(hint.width(), 200), hint.height())
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        rect = self.contentsRect()
+        text = "\n".join(self.fontMetrics().elidedText(line, Qt.TextElideMode.ElideRight, rect.width()) for line in self.text().split("\n"))
+        self.style().drawItemText(painter, rect, int(self.alignment()), self.palette(), self.isEnabled(), text, self.foregroundRole())
 
 
 class TrackTable(QTableWidget):
@@ -340,6 +380,8 @@ class MainWindow(QMainWindow):
         outer.addLayout(body, 1)
 
         self.sidebar = QListWidget(objectName="sidebar")
+        self.sidebar.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.sidebar.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         side = QWidget(objectName="sidebarBox")
         side_l = QVBoxLayout(side)
         side_l.setContentsMargins(0, 0, 0, 0)
@@ -367,8 +409,8 @@ class MainWindow(QMainWindow):
         center.addLayout(top)
 
         head = QHBoxLayout()
-        self.title = QLabel(objectName="h1")
-        self.subtitle = QLabel(objectName="muted")
+        self.title = ElideLabel(objectName="h1")
+        self.subtitle = ElideLabel(objectName="muted")
         col = QVBoxLayout()
         col.addWidget(self.title)
         col.addWidget(self.subtitle)
@@ -554,7 +596,7 @@ class MainWindow(QMainWindow):
         keep = self.view
         self.sidebar.blockSignals(True)
         self.sidebar.clear()
-        for label, kind in (("🏠  Accueil", "home"), ("📚  Bibliothèque", "library"), ("♥  Favoris", "favorites"), ("◎  Albums favoris", "fav_albums"), ("⤓  Téléchargés", "downloads"),
+        for label, kind in (("🏠  Accueil", "home"), ("📚  Bibliothèque", "library"), ("♥  Favoris", "favorites"), ("◎  Albums favoris", "fav_albums"), ("⤓  Téléchargés", "downloads"), ("♪  Reconnus", "recognized"),
                             ("🕘  Historique", "history"),
                             ("✦  Découvertes", "discover"), ("♻  À redécouvrir", "rediscover")):
             it = QListWidgetItem(label)
@@ -646,6 +688,16 @@ class MainWindow(QMainWindow):
             self.subtitle.setText(f"{arg[0]} · {len(self.tracks)} titres")
             self.empty_msg = "Plus aucun titre de cet album dans les favoris."
             self._sync_like_album_button()
+        elif kind == "recognized":
+            self.title.setText("Titres reconnus")
+            self.tracks, self.reasons = [], {}
+            for at, title, artist, album, found in self.db.recognized():
+                t = found or Track(f"rec:{at}", "search", title, artist, album, 0, "", f"search:{artist} {title}")
+                when = time.strftime("%d/%m à %H:%M", time.localtime(at))
+                self.tracks.append(t)
+                self.reasons[t.id] = f"Reconnu le {when}" + ("" if found else " · introuvable sur YouTube, double-clic pour chercher")
+            self.subtitle.setText(f"{len(self.tracks)} titres reconnus avec ♪ Reconnaître")
+            self.empty_msg = "Aucun titre reconnu pour l'instant.\nUtilise ♪ Reconnaître en haut à droite."
         elif kind == "downloads":
             self.title.setText("Téléchargés")
             self.tracks = [t for t in self.db.all_tracks() if t.source != "local" and offline.path_for(t.uri)]
@@ -688,7 +740,7 @@ class MainWindow(QMainWindow):
     def _redraw(self):
         cur = self.player.queue.current
         favs = self.db.favorite_ids()  # one query, not one per row
-        self.table.fill(self.tracks, favs, cur.id if cur else None, self.covers, getattr(self, "reasons", None) if self.view[0] in ("home", "discover", "rediscover") else None, quick=self.view[0] == "search")
+        self.table.fill(self.tracks, favs, cur.id if cur else None, self.covers, getattr(self, "reasons", None) if self.view[0] in ("home", "discover", "rediscover", "recognized") else None, quick=self.view[0] == "search")
         has = bool(self.tracks)
         self.table.setVisible(has)
         status = ""
@@ -776,9 +828,65 @@ class MainWindow(QMainWindow):
         self._yt_error = ""
         self.empty_msg = "Lecture du lien…"
         self._redraw()
-        job = _Job(lambda: web_import(url))
-        job.sig.done.connect(lambda res, err, g=gen: self._on_link(g, res, err))
+        if links.kind(url):
+            job = _Job(lambda: links.read(url))
+            job.sig.done.connect(lambda res, err, g=gen: self._on_link_content(g, res, err))
+        else:
+            job = _Job(lambda: web_import(url))
+            job.sig.done.connect(lambda res, err, g=gen: self._on_link(g, res, err))
         jobs.start(job)
+
+    def _on_link_content(self, gen, content, err):
+        if gen != self._search_gen or self.view[0] != "search":
+            return
+        if err or not content:
+            return self._on_link(gen, [], err or "Lien illisible")
+        if not content.playlist:
+            self.subtitle.setText("Recherche du titre sur YouTube…")
+            wanted = content.wanted[0]
+            job = _Job(lambda: [t for t in [links.match(wanted, youtube_search)] if t])
+            job.sig.done.connect(lambda res, e, g=gen: self._on_link(g, res, e or ("" if res else f"« {wanted.title} » introuvable sur YouTube")))
+            jobs.start(job)
+            return
+        count = len(content.tracks or content.wanted)
+        self.title.setText(content.name)
+        self.tracks = list(content.tracks)
+        self.subtitle.setText(f"Playlist · {count} titres")
+        self.empty_msg = f"{count} titres à chercher sur YouTube"
+        self._redraw()
+        ask = QMessageBox.question(self, "Importer la playlist", f"Importer « {content.name} » ({count} titres) dans une nouvelle playlist Pulse ?"
+                                   + ("" if content.tracks else f"\n\nPulse cherche chaque titre sur YouTube : compte environ {max(1, count // 40)} minute(s)."))
+        if ask == QMessageBox.StandardButton.Yes:
+            self._import_playlist(content)
+
+    def _import_playlist(self, content):
+        pid = self.db.create_playlist(content.name)
+        self.refresh_sidebar()
+        if content.tracks:
+            for t in content.tracks:
+                self.db.add_to_playlist(pid, t)
+            self.refresh_sidebar()
+            self.statusBar().showMessage(f"Playlist « {content.name} » importée : {len(content.tracks)} titres", 8000)
+            self.show_view("playlist", pid)
+            return
+        job = _ImportJob(content.wanted)
+        state = {"found": 0}
+
+        def progress(i, total, track):
+            if track is not None:
+                state["found"] += 1
+                self.db.add_to_playlist(pid, track)
+            self.statusBar().showMessage(f"Import de « {content.name} » : {i}/{total} ({state['found']} trouvés)…", 5000)
+            if i % 10 == 0 or i == total:
+                self.refresh_sidebar()
+                if self.view == ("playlist", pid):
+                    self.show_view("playlist", pid)
+
+        job.sig.found.connect(progress)
+        job.sig.done.connect(lambda *_a: self.statusBar().showMessage(
+            f"Playlist « {content.name} » importée : {state['found']}/{len(content.wanted)} titres trouvés sur YouTube", 10000))
+        jobs.start(job)
+        self.show_view("playlist", pid)
 
     def _on_link(self, gen, res, err):
         if gen != self._search_gen or self.view[0] != "search":
@@ -823,6 +931,8 @@ class MainWindow(QMainWindow):
         if 0 <= row < len(self.tracks):
             if self.view[0] == "fav_albums":
                 return self._open_fav_album(row)
+            if self.tracks[row].source == "search":
+                return self._search_online(self.tracks[row].uri.removeprefix("search:"))
             if self.view[0] == "search" and not getattr(self, "_link_results", False) and self.db.get("autoplay", "1") == "1":
                 # A search result plays THAT track and the radio continues from it — not the 15 other uploads of the same title.
                 self.player.play_tracks([self.tracks[row]], 0)
@@ -831,8 +941,9 @@ class MainWindow(QMainWindow):
             self.refresh_history_hint()
 
     def _play_view(self, shuffle: bool):
-        if self.tracks:
-            self.player.play_tracks(self.tracks, 0, shuffle=shuffle)
+        playable = [t for t in self.tracks if t.source not in ("album", "search")]
+        if playable:
+            self.player.play_tracks(playable, 0, shuffle=shuffle)
             self.b_shuffle.setChecked(shuffle)
 
     def refresh_history_hint(self):
@@ -1008,6 +1119,11 @@ class MainWindow(QMainWindow):
         t = self.tracks[row]
         if self.view[0] == "fav_albums":
             return self._album_menu(row, pos)
+        if t.source == "search":
+            m = QMenu(self)
+            m.addAction(f"Chercher « {t.artist} — {t.title} »", lambda: self._search_online(t.uri.removeprefix("search:")))
+            m.exec(pos)
+            return
         m = QMenu(self)
         picked = sorted({i.row() for i in self.table.selectionModel().selectedRows()})
         if len(picked) > 1 and row in picked:
@@ -1144,6 +1260,10 @@ class MainWindow(QMainWindow):
 
     # -- player events --------------------------------------------------------------------------
     def _recognize_menu(self):
+        if getattr(self, "_recognize_cancel", None) is not None:
+            self._recognize_cancel.set()
+            self.statusBar().showMessage("♪ Écoute arrêtée", 4000)
+            return
         if self.db.get("recognize_ok", "0") != "1":
             ask = QMessageBox.question(
                 self, "Reconnaître un titre",
@@ -1158,14 +1278,23 @@ class MainWindow(QMainWindow):
         m.exec(self.btn_recognize.mapToGlobal(self.btn_recognize.rect().bottomLeft()))
 
     def _recognize(self, source: str):
-        self.btn_recognize.setEnabled(False)
+        self._recognize_cancel = threading.Event()
+        cancel = self._recognize_cancel
+        self.btn_recognize.setText("✕ Arrêter")
         self.statusBar().showMessage("♪ J'écoute (je m'arrête dès que je trouve, 13 s maximum)…", 15000)
-        job = _Job(lambda: listen_and_recognize(source))
+        job = _Job(lambda: listen_and_recognize(source, cancel=cancel))
         job.sig.done.connect(self._recognized)
         jobs.start(job)
+        QTimer.singleShot(60000, lambda: self._recognize_reset(cancel))
+
+    def _recognize_reset(self, cancel=None):
+        if cancel is None or cancel is getattr(self, "_recognize_cancel", None):
+            self._recognize_cancel = None
+            self.btn_recognize.setText("♪ Reconnaître")
+            self.btn_recognize.setEnabled(True)
 
     def _recognized(self, match, err: str):
-        self.btn_recognize.setEnabled(True)
+        self._recognize_reset()
         if err or not match:
             self.statusBar().showMessage(err or "♪ Titre non reconnu", 8000)
             return
@@ -1176,6 +1305,9 @@ class MainWindow(QMainWindow):
 
     def _recognized_dialog(self, match, found, err: str):
         track = replace(found, title=match.title, artist=match.artist, album=match.album or found.album, art=match.art or found.art) if found else None
+        self.db.add_recognized(match.title, match.artist, match.album, track)
+        if self.view[0] == "recognized":
+            self.show_view("recognized")
         box = QMessageBox(self)
         box.setWindowTitle("Titre reconnu")
         box.setText(f"<b>{match.title}</b><br>{match.artist}" + (f"<br>{match.album}" + (f" · {match.year}" if match.year else "") if match.album else ""))
@@ -1364,7 +1496,7 @@ class MainWindow(QMainWindow):
 
     def _warm_rows(self, rows: list[int], priority: int) -> None:
         for r in rows:
-            if 0 <= r < len(self.tracks) and self.tracks[r].source not in ("local", "album"):
+            if 0 <= r < len(self.tracks) and self.tracks[r].source not in ("local", "album", "search"):
                 WARMER.want(self.tracks[r].uri, priority)
 
     def _warm_visible(self) -> None:

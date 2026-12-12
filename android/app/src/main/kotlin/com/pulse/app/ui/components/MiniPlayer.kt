@@ -1,6 +1,7 @@
 package com.pulse.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import com.pulse.app.playback.PlayerState
 import com.pulse.app.ui.MainViewModel
 import com.pulse.app.ui.theme.PulseColors
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MiniPlayer(state: PlayerState, main: MainViewModel, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val track = state.current ?: return
@@ -55,7 +57,7 @@ fun MiniPlayer(state: PlayerState, main: MainViewModel, onOpen: () -> Unit, modi
         ) {
             Artwork(track.artworkUri, 44.dp, shape = RoundedCornerShape(com.pulse.app.ui.theme.PulseColors.r(8).dp))
             Column(Modifier.weight(1f)) {
-                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                Text(track.title, maxLines = 1, style = MaterialTheme.typography.titleMedium, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500))
                 Text(
                     track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

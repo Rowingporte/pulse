@@ -85,6 +85,71 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun playRecognized(t: Track) = c.recognition.play(t)
     fun likeRecognized(t: Track) = c.recognition.like(t)
 
+    sealed interface SharedUi {
+        data object Idle : SharedUi
+        data object Loading : SharedUi
+        data class Ready(val content: com.pulse.app.data.source.LinkContent, val track: Track?) : SharedUi
+        data class Failed(val message: String) : SharedUi
+    }
+    val sharedUi = kotlinx.coroutines.flow.MutableStateFlow<SharedUi>(SharedUi.Idle)
+    private var sharedJob: kotlinx.coroutines.Job? = null
+
+    /** A link or a text from another app (Partager vers Pulse, or pasted): find the track, or offer to import the playlist. */
+    fun openShared(text: String) {
+        sharedJob?.cancel()
+        sharedUi.value = SharedUi.Loading
+        sharedJob = viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            sharedUi.value = try {
+                val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.links.read(text) }
+                val track = if (content.playlist) null else content.tracks.firstOrNull() ?: content.wanted.firstOrNull()?.let { findOnYoutube(it) }
+                SharedUi.Ready(content, track)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SharedUi.Failed(e.message ?: "Lien illisible")
+            }
+        }
+    }
+
+    private suspend fun findOnYoutube(wanted: com.pulse.app.data.source.Wanted): Track? =
+        (c.search.searchRemote(wanted.query) as? com.pulse.app.core.Resource.Success)?.data?.let { com.pulse.app.data.source.LinkImport.pick(wanted, it) }
+
+    fun dismissShared() { sharedJob?.cancel(); sharedUi.value = SharedUi.Idle }
+
+    fun likeTracks(tracks: List<Track>) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) { c.library.setFavorites(tracks, true); _messages.tryEmit("♥ Ajouté aux favoris") }
+    }
+
+    /** Creates the playlist now and fills it in the background, title after title, so leaving the screen does not stop it. */
+    fun importShared(content: com.pulse.app.data.source.LinkContent) {
+        sharedUi.value = SharedUi.Idle
+        c.appScope.launch(com.pulse.app.core.safeHandler) {
+            val id = c.playlists.create(content.name)
+            if (content.tracks.isNotEmpty()) {
+                content.tracks.forEach { c.playlists.addTrack(id, it) }
+                c.radioMessages.emit("Playlist « ${content.name} » importée : ${content.tracks.size} titres")
+                return@launch
+            }
+            c.radioMessages.emit("Import de « ${content.name} » : ${content.wanted.size} titres à chercher…")
+            var found = 0
+            content.wanted.forEachIndexed { i, wanted ->
+                runCatching { findOnYoutube(wanted) }.getOrNull()?.let { found++; c.playlists.addTrack(id, it) }
+                if ((i + 1) % 15 == 0) c.radioMessages.emit("Import de « ${content.name} » : ${i + 1}/${content.wanted.size}")
+            }
+            c.radioMessages.emit("Playlist « ${content.name} » importée : $found/${content.wanted.size} titres trouvés sur YouTube")
+        }
+    }
+
+    val recognizedHistory: StateFlow<List<Pair<com.pulse.app.data.prefs.SettingsStore.Recognized, Track?>>> =
+        c.settings.recognized.map { entries ->
+            val known = c.database.tracks().findByIds(entries.map { it.trackId }.filter { it.isNotEmpty() }).associate { it.id to it.toTrack() }
+            entries.map { it to known[it.trackId] }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        viewModelScope.launch { c.shared.collect { text -> if (text != null) { c.shared.value = null; openShared(text) } } }
+    }
+
     val albumInfo: StateFlow<Map<String, com.pulse.app.domain.AlbumInfo>> =
         c.settings.albumInfo.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 

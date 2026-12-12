@@ -36,6 +36,7 @@ class SettingsStore(private val context: Context) {
         val albumInfo = stringSetPreferencesKey("album_info")
         val recognizeConsent = booleanPreferencesKey("recognize_consent")
         val recognizeBubble = booleanPreferencesKey("recognize_bubble")
+        val recognized = androidx.datastore.preferences.core.stringPreferencesKey("recognized")
         val theme = androidx.datastore.preferences.core.stringPreferencesKey("theme")
         val onboarded = booleanPreferencesKey("onboarded")
         val pending = androidx.datastore.preferences.core.stringPreferencesKey("pending_relink")
@@ -178,6 +179,25 @@ class SettingsStore(private val context: Context) {
     }
 
     val recognizeConsent: Flow<Boolean> = context.dataStore.data.map { it[K.recognizeConsent] ?: false }.distinctUntilChanged()
+
+    data class Recognized(val at: Long, val title: String, val artist: String, val album: String, val trackId: String)
+
+    /** Titles found with "Reconnaître", newest first (at most 300). */
+    val recognized: Flow<List<Recognized>> = context.dataStore.data.map { prefs ->
+        runCatching {
+            val arr = org.json.JSONArray(prefs[K.recognized] ?: "[]")
+            (0 until arr.length()).map { i -> arr.getJSONObject(i).let { Recognized(it.getLong("at"), it.getString("title"), it.getString("artist"), it.optString("album"), it.optString("track")) } }
+        }.getOrDefault(emptyList())
+    }.distinctUntilChanged()
+
+    suspend fun addRecognized(entry: Recognized) {
+        context.dataStore.edit { prefs ->
+            val old = runCatching { org.json.JSONArray(prefs[K.recognized] ?: "[]") }.getOrDefault(org.json.JSONArray())
+            val next = org.json.JSONArray().put(org.json.JSONObject().put("at", entry.at).put("title", entry.title).put("artist", entry.artist).put("album", entry.album).put("track", entry.trackId))
+            for (i in 0 until minOf(old.length(), 299)) next.put(old.get(i))
+            prefs[K.recognized] = next.toString()
+        }
+    }
 
     val recognizeBubble: Flow<Boolean> = context.dataStore.data.map { it[K.recognizeBubble] ?: false }.distinctUntilChanged()
 

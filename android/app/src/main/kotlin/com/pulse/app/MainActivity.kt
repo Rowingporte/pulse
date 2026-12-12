@@ -38,6 +38,19 @@ class MainActivity : ComponentActivity() {
         container.inForeground = true
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        takeShared(intent)
+    }
+
+    private fun takeShared(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_SEND) return
+        val text = listOfNotNull(intent.getStringExtra(android.content.Intent.EXTRA_SUBJECT), intent.getStringExtra(android.content.Intent.EXTRA_TEXT))
+            .joinToString(" ").trim()
+        if (text.isNotEmpty()) (application as PulseApp).container.shared.value = text
+        intent.action = null
+    }
+
     override fun onStop() {
         (application as PulseApp).container.inForeground = false
         super.onStop()
@@ -45,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        takeShared(intent)
         enableEdgeToEdge()
         (application as PulseApp).container.sync.syncIfStale()  // opened the app: refresh from the PC if the last sync is old
         val container = (application as PulseApp).container
@@ -57,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 val onboarded by remember { onboardedState(container) }.collectAsState(initial = null)
                 val scope = rememberCoroutineScope()
                 when (onboarded) {
-                    true -> androidx.compose.foundation.layout.Box { PulseRoot(main); com.pulse.app.ui.components.InAppBubble(main); com.pulse.app.ui.components.RecognizeDialogs(main) }
+                    true -> androidx.compose.foundation.layout.Box { PulseRoot(main); com.pulse.app.ui.components.InAppBubble(main); com.pulse.app.ui.components.RecognizeDialogs(main); com.pulse.app.ui.components.SharedDialogs(main) }
                     false -> OnboardingScreen(main) { scope.launch { container.settings.setOnboarded() } }
                     null -> Unit
                 }

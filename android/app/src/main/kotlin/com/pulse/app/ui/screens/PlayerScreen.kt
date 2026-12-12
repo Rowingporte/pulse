@@ -230,7 +230,7 @@ private fun QueueSheet(main: MainViewModel, onDismiss: () -> Unit) {
                 ) {
                     Artwork(t.artworkUri, 44.dp)
                     Column(Modifier.weight(1f)) {
-                        Text((if (index in state.autoIndices) "∞ " else "") + t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, color = if (current) PulseColors.Violet else MaterialTheme.colorScheme.onSurface)
+                        Text((if (index in state.autoIndices) "∞ " else "") + t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, color = if (current) PulseColors.Violet else MaterialTheme.colorScheme.onSurface)
                         Text(t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { main.player.moveInQueue(index, index - 1) }, enabled = index > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Monter") }
