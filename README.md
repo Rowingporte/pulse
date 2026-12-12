@@ -1,6 +1,6 @@
 <p align="center"><img src="desktop/pulse_desktop/assets/pulse-logo-128.png" alt="Logo Pulse" width="96"></p>
 <h1 align="center">Pulse</h1>
-<p align="center"><b>Ta musique, sans publicité et sans compte.</b><br>Android, Linux et Windows. Tes fichiers et YouTube réunis, tes goûts appris sur ton appareil.</p>
+<p align="center"><b>Ta musique, sans publicité et sans compte.</b><br>Android, Linux et Windows. Tes fichiers, YouTube, SoundCloud, Bandcamp et Audius au même endroit, tes goûts appris sur ton appareil.</p>
 <p align="center"><a href="../../releases/latest"><b>⬇️ Télécharger la dernière version</b></a></p>
 
 <p align="center">
