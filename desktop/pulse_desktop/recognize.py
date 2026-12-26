@@ -87,7 +87,7 @@ def recognize(path: Path, timeout: float = 40) -> Match | None:
     try:
         return parse(asyncio.run(run()))
     except asyncio.TimeoutError:
-        raise RecognizeError("Shazam ne répond pas")
+        raise RecognizeError("Shazam n'a rien détecté")
     except Exception as e:
         raise RecognizeError(f"Reconnaissance impossible : {e}")
     finally:

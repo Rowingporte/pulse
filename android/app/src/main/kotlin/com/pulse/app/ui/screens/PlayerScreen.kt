@@ -139,6 +139,11 @@ fun PlayerScreen(main: MainViewModel, onClose: () -> Unit, onOpenArtist: (String
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                     modifier = Modifier.clickable { onOpenArtist(track.artist) },
                 )
+                if (state.quality.isNotBlank()) Text(
+                    state.quality, style = MaterialTheme.typography.labelSmall,
+                    color = if ("Hi-Res" in state.quality) PulseColors.Coral else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, modifier = Modifier.padding(top = 2.dp),
+                )
             }
             val fav = track.id in favorites
             IconButton(onClick = { main.toggleFavorite(track) }) {

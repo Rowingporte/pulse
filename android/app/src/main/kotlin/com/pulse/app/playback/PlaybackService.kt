@@ -77,6 +77,9 @@ class PlaybackService : MediaSessionService() {
         val showButton = { updateDownloadButton(player, container.offline) }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = showButton()
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                if (shuffleModeEnabled) spreadShuffleOrder(player)
+            }
         })
         serviceScope.launch { container.offline.state.map { it.revision to it.pending.size }.distinctUntilChanged().collect { showButton() } }
 
@@ -169,3 +172,15 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = Unit
     }
 }
+
+private fun spreadShuffleOrder(player: ExoPlayer) {
+    val n = player.mediaItemCount
+    if (n < 3) return
+    val cur = player.currentMediaItemIndex
+    val rest = (0 until n).filter { it != cur }
+    val order = listOf(cur) + com.pulse.app.domain.reco.SpreadShuffle.shuffle(rest) { i ->
+        com.pulse.app.domain.reco.SpreadShuffle.artistKey(player.getMediaItemAt(i).mediaMetadata.artist?.toString())
+    }
+    player.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+}
+

@@ -59,6 +59,7 @@ class Player(QObject):
     queue_changed = pyqtSignal()
     modes_changed = pyqtSignal(bool, int)
     error = pyqtSignal(str)
+    quality_changed = pyqtSignal(str)
     notice = pyqtSignal(str)             # informational (auto-pause, duplicates swapped…)
     need_more = pyqtSignal(bool)         # infinite radio: queue is low (False) / empty right now (True)
     skipped = pyqtSignal(object)         # a track was left early (implicit negative feedback)
@@ -518,6 +519,8 @@ class Player(QObject):
             media.add_option(":network-caching=300")
         self._mp.set_media(media)
         self._mp.play()
+        self.quality_changed.emit("")
+        QTimer.singleShot(1500, lambda tk=token, u=url, m=media: self._probe_quality(tk, u, m))
         if self._output:
             QTimer.singleShot(150, self._apply_output)
         QTimer.singleShot(3000, lambda tk=token: self._after_remote_start(tk))
@@ -525,6 +528,13 @@ class Player(QObject):
         self.state_changed.emit(False, True)
         if self._pending_seek:
             QTimer.singleShot(400, self._apply_pending_seek)
+
+    def _probe_quality(self, token: int, url: str, media) -> None:
+        if token != self._token:
+            return
+        from . import quality
+        text = (quality.from_file(url) if "://" not in url else "") or quality.from_vlc(media, self._mp.get_length(), url if "://" not in url else "")
+        self.quality_changed.emit(text)
 
     def _apply_pending_seek(self) -> None:
         if self._pending_seek:

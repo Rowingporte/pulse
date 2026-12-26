@@ -13,7 +13,7 @@ from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkDiskCache, QNetworkRe
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView,
                              QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
                              QMessageBox, QPushButton, QSlider, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-                             QFrame)
+                             QFrame, QStackedWidget)
 
 from . import ASSETS, APP_NAME, app_icon, offline
 import threading
@@ -34,6 +34,7 @@ from .db import Database, default_path
 from dataclasses import replace
 from .model import REPEAT_OFF, REPEAT_ONE, Track, fmt_time
 from .player import Player
+from .nowplaying import NowPlayingPage
 from . import jobs
 from . import reco as R
 from . import links
@@ -391,9 +392,14 @@ class MainWindow(QMainWindow):
         side_l.addWidget(self.sidebar, 1)
         body.addWidget(side)
 
-        center = QVBoxLayout()
+        self.center_stack = QStackedWidget()
+        center_page = QWidget()
+        center = QVBoxLayout(center_page)
         center.setContentsMargins(20, 16, 20, 8)
-        body.addLayout(center, 1)
+        self.center_stack.addWidget(center_page)
+        self.now_page = NowPlayingPage()
+        self.center_stack.addWidget(self.now_page)
+        body.addWidget(self.center_stack, 1)
 
         top = QHBoxLayout()
         self.search = QLineEdit(placeholderText="Rechercher titres, artistes, albums… (local + YouTube) — ou colle un lien Bandcamp")
@@ -448,6 +454,12 @@ class MainWindow(QMainWindow):
         self.now_title = ClickLabel("Rien en lecture")
         self.now_title.setStyleSheet("font-weight:700;font-size:14px;")
         self.now_artist = ClickLabel("", objectName="muted")
+        self.now_quality = QLabel(objectName="muted")
+        self.now_quality.setStyleSheet("font-size:11px;")
+        self.now_quality.hide()
+        self.cover.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cover.setToolTip("En lecture (plein écran)")
+        self.cover.mousePressEvent = lambda e: self._toggle_now_page()
         for lbl, tip in ((self.now_title, "Voir l'album"), (self.now_artist, "Chercher cet artiste")):
             lbl.setCursor(Qt.CursorShape.PointingHandCursor)
             lbl.setToolTip(tip)
@@ -459,6 +471,7 @@ class MainWindow(QMainWindow):
         info.addStretch(1)
         info.addWidget(self.now_title)
         info.addWidget(self.now_artist)
+        info.addWidget(self.now_quality)
         info.addStretch(1)
         self.btn_fav = QPushButton("♡", objectName="icon")
         self.btn_dl = QPushButton("⤓", objectName="icon")
@@ -529,6 +542,8 @@ class MainWindow(QMainWindow):
     def _wire(self):
         p = self.player
         self.sidebar.currentItemChanged.connect(self._on_sidebar)
+        self.sidebar.itemClicked.connect(lambda _i: self._toggle_now_page(False))
+        self.sidebar.currentItemChanged.connect(lambda *_: self._toggle_now_page(False))
         self.sidebar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.sidebar.customContextMenuRequested.connect(self._sidebar_menu)
         self.table.activated_row.connect(self._play_row)
@@ -564,6 +579,12 @@ class MainWindow(QMainWindow):
         p.state_changed.connect(self._on_state)
         p.position.connect(self._on_position)
         p.queue_changed.connect(self._refresh_queue)
+        p.queue_changed.connect(self._sync_now_page_queue)
+        p.quality_changed.connect(self._on_quality)
+        self.now_page.closed.connect(lambda: self._toggle_now_page(False))
+        self.now_page.open_album.connect(lambda: (self._toggle_now_page(False), self._open_playing_album()))
+        self.now_page.open_artist.connect(lambda: (self._toggle_now_page(False), self._search_playing("artist")))
+        self.now_page.play_index.connect(self.player.jump)
         p.modes_changed.connect(self._on_modes)
         p.error.connect(lambda m: self.statusBar().showMessage(m, 6000))
         p.notice.connect(lambda m: self.statusBar().showMessage(m, 8000))
@@ -1373,6 +1394,8 @@ class MainWindow(QMainWindow):
             self.now_artist.setText("")
             self.cover.clear()
             self.btn_fav.setText("♡")
+            self.now_page.set_track(None, None)
+            self._toggle_now_page(False)
             return
         self.now_title.set_elided(t.title)
         self.now_artist.set_elided(t.artist)
@@ -1383,8 +1406,30 @@ class MainWindow(QMainWindow):
             self.cover.setPixmap(pm.scaled(60, 60, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
         else:
             self.cover.clear()
+        self.now_page.set_track(t, pm)
+        self._sync_now_page_queue()
         self.setWindowTitle(f"{t.title} — {t.artist} · {APP_NAME}")
         self._redraw()
+
+    def _toggle_now_page(self, show: bool | None = None):
+        if show is None:
+            show = self.center_stack.currentWidget() is not self.now_page
+        if show and not self.player.queue.current:
+            return
+        self.center_stack.setCurrentWidget(self.now_page if show else self.center_stack.widget(0))
+        if show:
+            self.now_page.setFocus()
+
+    def _sync_now_page_queue(self):
+        q = self.player.queue
+        pos = q._pos()
+        idx = q._order[pos + 1:pos + 5] if pos >= 0 else []
+        self.now_page.set_upcoming([(i, q.tracks[i]) for i in idx if 0 <= i < len(q.tracks)])
+
+    def _on_quality(self, text: str):
+        self.now_quality.setText(text)
+        self.now_quality.setVisible(bool(text))
+        self.now_page.set_quality(text)
 
     def _on_state(self, playing: bool, loading: bool):
         self.b_toggle.setText("⏳" if loading else "⏸" if playing else "▶")
@@ -1539,6 +1584,8 @@ class MainWindow(QMainWindow):
     def apply_theme(self, key: str):
         t = style.set_current(key)
         self.setStyleSheet(qss(t))
+        if hasattr(self, "now_page"):
+            self.now_page.restyle()
         logo = ASSETS / "pulse-logo-48.png"
         if t.grayscale_logo:
             cached = default_path().parent / "pulse-logo-gray.png"

@@ -46,6 +46,28 @@ def fmt_time(seconds: float) -> str:
 REPEAT_OFF, REPEAT_ALL, REPEAT_ONE = 0, 1, 2
 
 
+def _artist_key(track) -> str:
+    return (getattr(track, "artist", "") or "").split(",")[0].split(" feat")[0].strip().lower()
+
+
+def spread_shuffle(items: list, rng: random.Random | None = None, key=_artist_key) -> list:
+    """Shuffle that keeps the same artist apart: each artist's tracks are spaced evenly across the list."""
+    rng = rng or random
+    groups: dict = {}
+    for item in items:
+        groups.setdefault(key(item), []).append(item)
+    placed = []
+    for group in groups.values():
+        rng.shuffle(group)
+        step = 1.0 / len(group)
+        offset = rng.random() * step
+        for i, item in enumerate(group):
+            jitter = (rng.random() - 0.5) * step * 0.2
+            placed.append((offset + i * step + jitter, rng.random(), item))
+    placed.sort(key=lambda p: (p[0], p[1]))
+    return [p[2] for p in placed]
+
+
 class PlayQueue:
     """Ordered queue with shuffle (stable permutation) and repeat modes."""
 
@@ -74,7 +96,7 @@ class PlayQueue:
     def _rebuild_order(self) -> None:
         order = list(range(len(self.tracks)))
         if self.shuffle and order:
-            self._rng.shuffle(order)
+            order = spread_shuffle(order, self._rng, key=lambda i: _artist_key(self.tracks[i]))
             if self.index in order:  # current track first so "next" continues from it
                 order.remove(self.index)
                 order.insert(0, self.index)
@@ -128,7 +150,7 @@ class PlayQueue:
         self.tracks.extend(tracks)
         new = list(range(start, len(self.tracks)))
         if self.shuffle:
-            self._rng.shuffle(new)
+            new = spread_shuffle(new, self._rng, key=lambda i: _artist_key(self.tracks[i]))
         self._order.extend(new)
         if self.index < 0 and self.tracks:
             self.index = 0
@@ -166,8 +188,7 @@ def split_window(tracks: list, start: int, window: int = 30, behind: int = 5, sh
         return [], -1, []
     start = max(0, min(start, len(tracks) - 1))
     if shuffle:
-        rest = tracks[:start] + tracks[start + 1:]
-        (rng or random).shuffle(rest)
+        rest = spread_shuffle(tracks[:start] + tracks[start + 1:], rng)
         order = [tracks[start]] + rest
         return order[: window + 1], 0, order[window + 1:]
     lo = max(0, start - behind)

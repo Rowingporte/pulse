@@ -35,6 +35,7 @@ data class PlayerState(
     val autoIndices: Set<Int> = emptySet(),
     /** Tracks of the played list that are not queued yet (fed in as playback advances). */
     val backlog: Int = 0,
+    val quality: String = "",
 ) {
     val current: Track? get() = queue.getOrNull(currentIndex)
 }
@@ -115,7 +116,16 @@ class PlaybackController(
             connected = true,
             autoIndices = (0 until p.mediaItemCount).filter { p.getMediaItemAt(it).isAuto() }.toSet(),
             backlog = backlog.size,
+            quality = currentQuality(p),
         )
+    }
+
+    private fun currentQuality(p: Player): String {
+        if (!p.isCommandAvailable(Player.COMMAND_GET_TRACKS)) return ""
+        val f = p.currentTracks.groups.firstOrNull { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }
+            ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } } ?: return ""
+        val rate = listOf(f.averageBitrate, f.bitrate, f.peakBitrate).firstOrNull { it > 0 } ?: -1
+        return com.pulse.app.domain.AudioQuality.describe(f.sampleMimeType, rate, f.sampleRate, f.pcmEncoding)
     }
 
     /** Emits the playback position ~2x/s; only collect while a progress bar is visible. */
@@ -133,7 +143,7 @@ class PlaybackController(
             val list = preferLocal(tracks)
             library.remember(list)
             withController { c ->
-                val split = com.pulse.app.domain.reco.QueueWindow.split(list, startIndex, shuffle)
+                val split = com.pulse.app.domain.reco.QueueWindow.split(list, startIndex, shuffle) { com.pulse.app.domain.reco.SpreadShuffle.artistKey(it.artist) }
                 backlog.clear(); backlog.addAll(split.backlog)
                 c.setMediaItems(split.window.map { it.toMediaItem() }, split.startInWindow, 0L)
                 c.shuffleModeEnabled = shuffle && false   // already shuffled up front: the window is in play order

@@ -11,11 +11,11 @@ object QueueWindow {
 
     data class Split<T>(val window: List<T>, val startInWindow: Int, val backlog: List<T>)
 
-    fun <T> split(items: List<T>, start: Int, shuffle: Boolean = false, rng: Random = Random.Default): Split<T> {
+    fun <T> split(items: List<T>, start: Int, shuffle: Boolean = false, rng: Random = Random.Default, key: (T) -> String = { "" }): Split<T> {
         if (items.isEmpty()) return Split(emptyList(), -1, emptyList())
         val s = start.coerceIn(0, items.lastIndex)
         if (shuffle) {  // whole list shuffled up front (start track first), then windowed
-            val order = listOf(items[s]) + (items.take(s) + items.drop(s + 1)).shuffled(rng)
+            val order = listOf(items[s]) + SpreadShuffle.shuffle(items.take(s) + items.drop(s + 1), rng, key)
             return Split(order.take(WINDOW + 1), 0, order.drop(WINDOW + 1))
         }
         val lo = maxOf(0, s - BEHIND); val hi = s + 1 + WINDOW
