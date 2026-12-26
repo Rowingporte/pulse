@@ -188,6 +188,7 @@ class NowPlayingPage(QWidget):
         super().__init__()
         self._art: QPixmap | None = None
         self._bg: QPixmap | None = None
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(40, 16, 40, 12)
         top = QHBoxLayout()
@@ -268,6 +269,8 @@ class NowPlayingPage(QWidget):
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape:
             self.closed.emit()
+        elif e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.flow.keyPressEvent(e)
         else:
             super().keyPressEvent(e)
 

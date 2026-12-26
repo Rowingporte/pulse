@@ -1421,7 +1421,7 @@ class MainWindow(QMainWindow):
             return
         self.center_stack.setCurrentWidget(self.now_page if show else self.center_stack.widget(0))
         if show:
-            self.now_page.setFocus()
+            self.now_page.flow.setFocus()
 
     def _sync_now_page_queue(self):
         q = self.player.queue
