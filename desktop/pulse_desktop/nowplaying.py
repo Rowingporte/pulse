@@ -1,8 +1,8 @@
 """Full-page "En lecture": big cover, blurred cover background, title and what comes next."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap, QTransform
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from . import style
@@ -48,18 +48,148 @@ class _Cover(QWidget):
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, "♪")
 
 
+class CoverFlow(QWidget):
+    activated = pyqtSignal(int)
+    VISIBLE = 7
+
+    def __init__(self, get_pixmap):
+        super().__init__()
+        self._get = get_pixmap
+        self._items: list[tuple[int, object]] = []
+        self._pos = 0.0
+        self._target = 0.0
+        self._current = -1
+        self._timer = QTimer(self, interval=16)
+        self._timer.timeout.connect(self._step)
+        self.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
+        self.setMinimumHeight(190)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_items(self, items: list[tuple[int, object]], current: int):
+        same = [i for i, _ in items] == [i for i, _ in self._items]
+        self._items = items
+        at = next((n for n, (i, _) in enumerate(items) if i == current), 0)
+        if current != self._current or not same:
+            self._current = current
+            self._target = float(at)
+            if not same:
+                self._pos = self._target
+            self._timer.start()
+        self.update()
+
+    def _size(self) -> float:
+        return max(80.0, min(self.height() - 50.0, 220.0))
+
+    def _step(self):
+        d = self._target - self._pos
+        if abs(d) < 0.01:
+            self._pos = self._target
+            self._timer.stop()
+        else:
+            self._pos += d * 0.2
+        self.update()
+
+    def _move(self, delta: int):
+        if self._items:
+            self._target = max(0.0, min(float(len(self._items) - 1), round(self._target) + delta))
+            self._timer.start()
+
+    def wheelEvent(self, e):
+        d = e.angleDelta().y() or e.angleDelta().x()
+        if d:
+            self._move(-1 if d > 0 else 1)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Left:
+            self._move(-1)
+        elif e.key() == Qt.Key.Key_Right:
+            self._move(1)
+        elif e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self._items:
+            self.activated.emit(self._items[int(round(self._target))][0])
+        else:
+            super().keyPressEvent(e)
+
+    def _x(self, d: float) -> float:
+        size = self._size()
+        side = max(-1.0, min(1.0, d))
+        return self.width() / 2 + side * size * 0.55 + (d - side) * size * 0.38
+
+    def mousePressEvent(self, e):
+        if not self._items or e.button() != Qt.MouseButton.LeftButton:
+            return
+        n = min(range(len(self._items)), key=lambda k: abs(self._x(k - self._pos) - e.position().x()))
+        if n == int(round(self._pos)):
+            self.activated.emit(self._items[n][0])
+        else:
+            self._target = float(n)
+            self._timer.start()
+
+    def paintEvent(self, _e):
+        if not self._items:
+            return
+        t = style.current()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        size = self._size()
+        cy = (self.height() - 36) / 2 + 4
+        centre = int(round(self._pos))
+        lo, hi = max(0, centre - self.VISIBLE), min(len(self._items), centre + self.VISIBLE + 1)
+        order = sorted(range(lo, hi), key=lambda k: -abs(k - self._pos))
+        for k in order:
+            d = k - self._pos
+            side = max(-1.0, min(1.0, d))
+            tr = QTransform()
+            tr.translate(self._x(d), cy)
+            tr.rotate(-side * 55, Qt.Axis.YAxis)
+            scale = 1.0 - min(abs(d), 1.0) * 0.18
+            tr.scale(scale, scale)
+            p.setTransform(tr)
+            r = QRectF(-size / 2, -size / 2, size, size)
+            idx, track = self._items[k]
+            pm = self._get(getattr(track, "art", ""))
+            p.setOpacity(max(0.0, 1.0 - max(0.0, abs(d) - 1) * 0.16))
+            if pm is not None and not pm.isNull():
+                path = QPainterPath()
+                path.addRoundedRect(r, 8, 8)
+                p.setClipPath(path)
+                p.drawPixmap(r.toRect(), pm.scaled(int(size), int(size), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                                   Qt.TransformationMode.SmoothTransformation))
+                p.setClipping(False)
+            else:
+                p.setBrush(QColor(t.high))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.drawRoundedRect(r, 8, 8)
+                p.setPen(QColor(t.muted))
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter, "♪")
+            if idx == self._current:
+                p.setPen(QColor(t.accent))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), 9, 9)
+        p.resetTransform()
+        p.setOpacity(1.0)
+        _, track = self._items[max(0, min(len(self._items) - 1, centre))]
+        p.setPen(QColor(t.text))
+        f = QFont(self.font())
+        f.setPointSizeF(10.5)
+        p.setFont(f)
+        text = f"{track.title}  ·  {track.artist}"
+        text = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, self.width() - 40)
+        p.drawText(QRectF(0, self.height() - 30, self.width(), 26), Qt.AlignmentFlag.AlignCenter, text)
+
+
 class NowPlayingPage(QWidget):
     closed = pyqtSignal()
     open_album = pyqtSignal()
     open_artist = pyqtSignal()
     play_index = pyqtSignal(int)
 
-    def __init__(self):
+    def __init__(self, get_pixmap=lambda src: None):
         super().__init__()
         self._art: QPixmap | None = None
         self._bg: QPixmap | None = None
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(40, 20, 40, 30)
+        outer.setContentsMargins(40, 16, 40, 12)
         top = QHBoxLayout()
         top.addStretch(1)
         self.btn_close = QPushButton("✕  Fermer", objectName="icon")
@@ -70,10 +200,10 @@ class NowPlayingPage(QWidget):
         outer.addLayout(top)
 
         body = QHBoxLayout()
-        body.setSpacing(48)
+        body.setSpacing(40)
         outer.addLayout(body, 1)
         self.cover = _Cover()
-        body.addWidget(self.cover, 5)
+        body.addWidget(self.cover, 6)
 
         info = QVBoxLayout()
         info.setSpacing(6)
@@ -91,30 +221,21 @@ class NowPlayingPage(QWidget):
             info.addWidget(w)
         self.artist.mousePressEvent = lambda e: self.open_artist.emit()
         self.album.mousePressEvent = lambda e: self.open_album.emit()
-        info.addSpacing(28)
-        self.next_head = QLabel("À suivre")
-        info.addWidget(self.next_head)
-        self.next_rows: list[QLabel] = []
-        for _ in range(4):
-            lbl = QLabel()
-            lbl.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.next_rows.append(lbl)
-            info.addWidget(lbl)
         info.addStretch(3)
         holder = QWidget()
         holder.setLayout(info)
         holder.setMaximumWidth(620)
         body.addWidget(holder, 4)
-        self._next_idx: list[int] = []
+        self.flow = CoverFlow(get_pixmap)
+        self.flow.setFixedHeight(230)
+        self.flow.activated.connect(self.play_index)
+        outer.addWidget(self.flow)
         self.restyle()
 
     def restyle(self):
         t = style.current()
         self.artist.setStyleSheet(f"font-size:18px;color:{t.text};background:transparent;")
         self.album.setStyleSheet(f"font-size:14px;color:{t.muted};background:transparent;")
-        self.next_head.setStyleSheet(f"font-size:12px;font-weight:700;letter-spacing:1px;color:{t.muted};background:transparent;")
-        for lbl in self.next_rows:
-            lbl.setStyleSheet(f"font-size:14px;color:{t.text};background:transparent;padding:3px 0;")
         self.set_quality(self.quality.text())
 
     def set_track(self, t, art: QPixmap | None):
@@ -141,17 +262,8 @@ class NowPlayingPage(QWidget):
                                    f"padding:2px 8px;background:transparent;")
         self.quality.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
-    def set_upcoming(self, items: list[tuple[int, object]]):
-        self._next_idx = [i for i, _ in items[:4]]
-        self.next_head.setVisible(bool(items))
-        for n, lbl in enumerate(self.next_rows):
-            if n < len(items):
-                i, tr = items[n]
-                lbl.setText(f"{tr.title}  ·  <span style='color:{style.current().muted}'>{tr.artist}</span>")
-                lbl.mousePressEvent = lambda e, i=i: self.play_index.emit(i)
-                lbl.show()
-            else:
-                lbl.hide()
+    def set_queue(self, items: list[tuple[int, object]], current: int):
+        self.flow.set_items(items, current)
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape:

@@ -359,6 +359,7 @@ class MainWindow(QMainWindow):
         style.set_current(db.get("theme", style.DEFAULT_THEME))
         self._build()
         self._wire()
+        QTimer.singleShot(300, lambda: self._toggle_now_page(True))
         self.apply_theme(db.get("theme", style.DEFAULT_THEME))
         self.refresh_sidebar()
         self.show_view("library")
@@ -397,7 +398,7 @@ class MainWindow(QMainWindow):
         center = QVBoxLayout(center_page)
         center.setContentsMargins(20, 16, 20, 8)
         self.center_stack.addWidget(center_page)
-        self.now_page = NowPlayingPage()
+        self.now_page = NowPlayingPage(lambda src: self.covers.thumb(src, 220) if src else None)
         self.center_stack.addWidget(self.now_page)
         body.addWidget(self.center_stack, 1)
 
@@ -757,6 +758,8 @@ class MainWindow(QMainWindow):
         cur = self.player.queue.current
         if cur and cur.art in srcs:
             self._on_track(cur)
+        if self.center_stack.currentWidget() is self.now_page:
+            self.now_page.flow.update()
 
     def _redraw(self):
         cur = self.player.queue.current
@@ -1422,9 +1425,7 @@ class MainWindow(QMainWindow):
 
     def _sync_now_page_queue(self):
         q = self.player.queue
-        pos = q._pos()
-        idx = q._order[pos + 1:pos + 5] if pos >= 0 else []
-        self.now_page.set_upcoming([(i, q.tracks[i]) for i in idx if 0 <= i < len(q.tracks)])
+        self.now_page.set_queue([(i, q.tracks[i]) for i in q._order if 0 <= i < len(q.tracks)], q.index)
 
     def _on_quality(self, text: str):
         self.now_quality.setText(text)
