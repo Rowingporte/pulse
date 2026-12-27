@@ -121,15 +121,18 @@ fun TrackRow(
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.widthIn(min = 220.dp)) {
-                DropdownMenuItem(text = { Text("Lire ensuite") }, onClick = { menu = false; main.playNext(track) })
-                DropdownMenuItem(text = { Text("Ajouter à la file d'attente") }, onClick = { menu = false; main.addToQueue(track) })
+                val toPc = main.onPc.collectAsState().value
+                DropdownMenuItem(text = { Text(if (toPc) "💻 Lire ensuite sur le PC" else "Lire ensuite") }, onClick = { menu = false; main.playNext(track) })
+                DropdownMenuItem(text = { Text(if (toPc) "💻 Ajouter à la file du PC" else "Ajouter à la file d'attente") }, onClick = { menu = false; main.addToQueue(track) })
                 DropdownMenuItem(
                     text = { Text(if (isFavorite) "Retirer des favoris" else "Ajouter aux favoris") },
                     onClick = { menu = false; main.toggleFavorite(track) },
                 )
                 DropdownMenuItem(text = { Text("Ajouter à une playlist") }, onClick = { menu = false; main.askPlaylist(track) })
-                if (main.pairing.collectAsState().value != null) {
-                    DropdownMenuItem(text = { Text("💻 Jouer sur le PC") }, onClick = { menu = false; main.playOnPc(track) })
+                if (main.pairing.collectAsState().value != null && !main.onPc.collectAsState().value) {
+                    DropdownMenuItem(text = { Text("💻 Lire sur le PC") }, onClick = { menu = false; main.playOnPc(track) })
+                    DropdownMenuItem(text = { Text("💻 Lire ensuite sur le PC") }, onClick = { menu = false; main.pcEnqueue(track, next = true) })
+                    DropdownMenuItem(text = { Text("💻 Ajouter à la file du PC") }, onClick = { menu = false; main.pcEnqueue(track, next = false) })
                 }
                 if (track.source != SourceType.LOCAL) {
                     val saved = main.isOffline(track)

@@ -163,9 +163,17 @@ fun RemoteScreen(main: MainViewModel, onBack: () -> Unit) {
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        val onPc by main.onPc.collectAsState()
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Lire mes choix sur le PC", style = MaterialTheme.typography.bodyLarge)
+                Text("Recherche, favoris, albums, lire ensuite : tout part sur le PC", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.Switch(checked = onPc, onCheckedChange = { main.setOnPc(it) })
+        }
         val t = st.track
         if (t == null) {
-            EmptyState(Icons.Rounded.PlayArrow, "Rien en lecture sur le PC", "Lance un titre depuis Pulse Desktop ou envoie-en un avec « 💻 Jouer sur le PC ».")
+            EmptyState(Icons.Rounded.PlayArrow, "Rien en lecture sur le PC", "Lance un titre depuis Pulse Desktop ou active « Lire mes choix sur le PC » et lance un titre depuis le téléphone.")
         } else {
             Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(t.art, 96.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(com.pulse.app.ui.theme.PulseColors.r(12).dp))

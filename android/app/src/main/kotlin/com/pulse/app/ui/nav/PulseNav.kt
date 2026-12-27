@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,6 +86,19 @@ fun PulseRoot(main: MainViewModel) {
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 Column {
+                    val onPc by main.onPc.collectAsState()
+                    val pcName = main.pairing.collectAsState().value?.serverName.orEmpty()
+                    if (onPc) androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().background(PulseColors.Violet).clickable { nav.navigate("remote") { launchSingleTop = true } }
+                            .padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text("💻 Lecture sur ${pcName.ifEmpty { "le PC" }} · télécommande", color = androidx.compose.ui.graphics.Color.White,
+                            style = androidx.compose.material3.MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1)
+                        androidx.compose.material3.TextButton(onClick = { main.setOnPc(false) }) {
+                            Text("📱 Revenir", color = androidx.compose.ui.graphics.Color.White)
+                        }
+                    }
                     MiniPlayer(state, main, onOpen = { playerOpen = true })
                     NavigationBar(containerColor = PulseColors.Surface) {
                         Tab.entries.forEach { tab ->

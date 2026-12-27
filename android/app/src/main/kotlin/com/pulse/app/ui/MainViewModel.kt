@@ -43,7 +43,9 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
 
     init { player.connect() }
 
-    fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) = player.play(tracks, index, shuffle)
+    fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) {
+        if (onPc.value && pairing.value != null) pcPlay(tracks, index, shuffle) else player.play(tracks, index, shuffle)
+    }
     /**
      * Tapping a search result plays THAT track and lets the infinite radio continue from it — not the other 15
      * versions of the same title that happen to be in the results. Radio off: old behaviour (play the list).
@@ -173,8 +175,14 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
 
     fun regenerateRadio() { c.taste.requestReshuffle() }
 
-    fun playNext(t: Track) { player.playNext(t); _messages.tryEmit("« ${t.title} » sera lu ensuite") }
-    fun addToQueue(t: Track) { player.addToQueue(t); _messages.tryEmit("Ajouté à la file d'attente") }
+    fun playNext(t: Track) {
+        if (onPc.value && pairing.value != null) { pcEnqueue(t, next = true); return }
+        player.playNext(t); _messages.tryEmit("« ${t.title} » sera lu ensuite")
+    }
+    fun addToQueue(t: Track) {
+        if (onPc.value && pairing.value != null) { pcEnqueue(t, next = false); return }
+        player.addToQueue(t); _messages.tryEmit("Ajouté à la file d'attente")
+    }
 
     fun toggleFavorite(t: Track) {
         val was = t.id in favoriteIds.value
@@ -342,21 +350,50 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** "Jouer sur le PC": sends the track to Pulse Desktop. */
+    private val _onPc = MutableStateFlow(false)
+    /** "Lecture sur le PC": what the user starts on the phone is played by Pulse Desktop instead. */
+    val onPc: StateFlow<Boolean> = _onPc.asStateFlow()
+
+    fun setOnPc(on: Boolean) {
+        if (on && pairing.value == null) { _messages.tryEmit("Lie d'abord un PC (Réglages → PC)"); return }
+        if (on == _onPc.value) return
+        _onPc.value = on
+        if (on) player.pause()
+        _messages.tryEmit(if (on) "💻 Ce que tu lances part sur le PC" else "📱 Lecture sur le téléphone")
+    }
+
+    /** "Jouer sur le PC" from a track menu: plays it there and keeps sending to the PC afterwards. */
     fun playOnPc(t: Track) {
+        if (pairing.value == null) return
+        if (!_onPc.value) { _onPc.value = true; player.pause() }
+        pcPlay(listOf(t), 0, false)
+    }
+
+    fun pcPlay(tracks: List<Track>, index: Int, shuffle: Boolean) {
+        if (tracks.isEmpty()) return
+        val body = org.json.JSONObject().put("tracks", org.json.JSONArray().also { a -> tracks.take(500).forEach { a.put(pcJson(it)) } })
+            .put("index", index.coerceIn(0, minOf(tracks.size, 500) - 1)).apply { if (shuffle) put("shuffle", true) }
+        pcSend("/play", body, "▶ Lancé sur le PC")
+    }
+
+    fun pcEnqueue(t: Track, next: Boolean) =
+        pcSend("/enqueue", org.json.JSONObject().put("track", pcJson(t)).put("next", next),
+            if (next) "💻 « ${t.title} » sera lu ensuite sur le PC" else "💻 Ajouté à la file du PC")
+
+    private fun pcJson(t: Track) = org.json.JSONObject().put("id", t.id).put("source", t.source.id).put("title", t.title).put("artist", t.artist)
+        .put("album", t.album).put("durationMs", t.durationMs).put("art", t.artworkUri.orEmpty()).put("uri", t.uri).put("genre", t.genre)
+
+    private fun pcSend(path: String, body: org.json.JSONObject, done: String) {
         viewModelScope.launch(com.pulse.app.core.safeHandler) {
             val p = c.settings.pairingNow() ?: return@launch
             runCatching {
-                val tr = org.json.JSONObject().put("id", t.id).put("source", t.source.id).put("title", t.title).put("artist", t.artist).put("album", t.album)
-                    .put("durationMs", t.durationMs).put("art", t.artworkUri.orEmpty()).put("uri", t.uri).put("genre", t.genre)
-                val body = org.json.JSONObject().put("tracks", org.json.JSONArray().put(tr)).put("index", 0)
                 try {
-                    c.lan.call(p, "POST", "/play", body)
+                    c.lan.call(p, "POST", path, body)
                 } catch (e: com.pulse.app.core.SourceException) {
                     if (e.kind != com.pulse.app.core.ErrorKind.NETWORK) throw e
-                    c.lan.call(c.sync.relocate(p) ?: throw e, "POST", "/play", body)
+                    c.lan.call(c.sync.relocate(p) ?: throw e, "POST", path, body)
                 }
-            }.onSuccess { _messages.tryEmit("▶ Lancé sur le PC") }.onFailure { _messages.tryEmit((it as? com.pulse.app.core.SourceException)?.message ?: "PC injoignable") }
+            }.onSuccess { _messages.tryEmit(done) }.onFailure { _messages.tryEmit((it as? com.pulse.app.core.SourceException)?.message ?: "PC injoignable") }
         }
     }
 
