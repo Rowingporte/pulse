@@ -108,6 +108,10 @@ class RemoteViewModel(private val c: AppContainer) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 _status.value = (e as? com.pulse.app.core.SourceException)?.message ?: "Connexion perdue"
+                if ((e as? com.pulse.app.core.SourceException)?.kind == com.pulse.app.core.ErrorKind.NETWORK) {
+                    _status.value = "Recherche du PC sur le réseau…"
+                    if (c.sync.relocate(p) != null) continue
+                }
             }
             _status.value = "PC injoignable — nouvelle tentative…"
             delay(3000)

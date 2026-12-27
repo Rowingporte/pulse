@@ -93,13 +93,18 @@ class SyncManager(
         } catch (e: SourceException) {
             if (e.kind != com.pulse.app.core.ErrorKind.NETWORK) throw e
         }
+        val moved = relocate(p) ?: return null
+        return try { lan.call(moved, "POST", "/sync", body, timeoutS = 20) to moved } catch (e: SourceException) { if (e.kind == com.pulse.app.core.ErrorKind.NETWORK) null else throw e }
+    }
+
+    /** The PC no longer answers at the saved address: find it on the LAN (new IP or port) and save where it is now. */
+    suspend fun relocate(p: SettingsStore.Pairing): SettingsStore.Pairing? {
         val found = NsdDiscovery.discover(context, 4000, stopAfterFirst = false)
             .firstOrNull { p.serverId.isEmpty() || it.deviceId == p.serverId } ?: return null
-        val host = lan.firstReachable(found.candidates, found.port) ?: return null  // the announced address may not be reachable from here
-        if (host == p.host && found.port == p.port) return null                   // same address that just failed
+        val host = lan.firstReachable(found.candidates, found.port) ?: return null
+        if (host == p.host && found.port == p.port) return null
         settings.updateHost(host, found.port)
-        val moved = p.copy(host = host, port = found.port)
-        return try { lan.call(moved, "POST", "/sync", body, timeoutS = 20) to moved } catch (e: SourceException) { if (e.kind == com.pulse.app.core.ErrorKind.NETWORK) null else throw e }
+        return p.copy(host = host, port = found.port)
     }
 
     /** App opened: refresh only if the last sync is older than [minGapMs]. */

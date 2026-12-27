@@ -183,28 +183,44 @@ class LanServer(QObject):
             self._httpd.shutdown()
             self._httpd.server_close()
         self._httpd = None
-        try:
-            if self._zc:
-                self._zc.close()
-        except Exception:
-            pass
+        self._close_zc()
         with self._cond:
             self._cond.notify_all()
 
     def _announce(self) -> None:
+        announced: list[str] = []
+        while self.running:
+            addrs = local_ips()
+            if addrs != announced:
+                self._close_zc()
+                announced = addrs if self._register(addrs) else []
+            deadline = time.time() + 60
+            while self.running and time.time() < deadline:
+                with self._cond:
+                    self._cond.wait(max(0.1, deadline - time.time()))
+
+    def _register(self, addrs: list[str]) -> bool:
         try:
             from zeroconf import ServiceInfo, Zeroconf
-            addrs = local_ips()
             ips = [socket.inet_aton(i) for i in addrs]
             if not ips:
-                return
+                return False
             host = socket.gethostname()
             info = ServiceInfo(SERVICE, f"{host}.{SERVICE}", addresses=ips, port=self.port,
                                properties={"id": self._dev, "name": host, "fp": short_fp(self.fingerprint), "ips": ",".join(addrs)})  # the phone tries each: it may be on only one of our networks
             self._zc = Zeroconf()
             self._zc.register_service(info)
+            return True
+        except Exception:
+            return False
+
+    def _close_zc(self) -> None:
+        try:
+            if self._zc:
+                self._zc.close()
         except Exception:
             pass
+        self._zc = None
 
     @property
     def _device_id(self) -> str:

@@ -349,7 +349,13 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
             runCatching {
                 val tr = org.json.JSONObject().put("id", t.id).put("source", t.source.id).put("title", t.title).put("artist", t.artist).put("album", t.album)
                     .put("durationMs", t.durationMs).put("art", t.artworkUri.orEmpty()).put("uri", t.uri).put("genre", t.genre)
-                c.lan.call(p, "POST", "/play", org.json.JSONObject().put("tracks", org.json.JSONArray().put(tr)).put("index", 0))
+                val body = org.json.JSONObject().put("tracks", org.json.JSONArray().put(tr)).put("index", 0)
+                try {
+                    c.lan.call(p, "POST", "/play", body)
+                } catch (e: com.pulse.app.core.SourceException) {
+                    if (e.kind != com.pulse.app.core.ErrorKind.NETWORK) throw e
+                    c.lan.call(c.sync.relocate(p) ?: throw e, "POST", "/play", body)
+                }
             }.onSuccess { _messages.tryEmit("▶ Lancé sur le PC") }.onFailure { _messages.tryEmit((it as? com.pulse.app.core.SourceException)?.message ?: "PC injoignable") }
         }
     }
