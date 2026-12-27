@@ -15,6 +15,11 @@ def blurred(pm: QPixmap, size) -> QPixmap:
     return QPixmap.fromImage(big.convertToFormat(QImage.Format.Format_RGB32))
 
 
+def square(pm: QPixmap, side: int) -> QPixmap:
+    scaled = pm.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+    return scaled.copy((scaled.width() - side) // 2, (scaled.height() - side) // 2, side, side)
+
+
 class _Cover(QWidget):
     def __init__(self):
         super().__init__()
@@ -36,8 +41,7 @@ class _Cover(QWidget):
         path.addRoundedRect(r, 14, 14)
         p.setClipPath(path)
         if self._pm:
-            src = self._pm.scaled(int(side), int(side), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                                  Qt.TransformationMode.SmoothTransformation)
+            src = square(self._pm, int(side))
             p.drawPixmap(r.toRect(), src)
         else:
             p.fillRect(r, QColor(style.current().high))
@@ -55,6 +59,7 @@ class CoverFlow(QWidget):
     def __init__(self, get_pixmap):
         super().__init__()
         self._get = get_pixmap
+        self._squares: dict = {}
         self._items: list[tuple[int, object]] = []
         self._pos = 0.0
         self._target = 0.0
@@ -153,8 +158,13 @@ class CoverFlow(QWidget):
                 path = QPainterPath()
                 path.addRoundedRect(r, 8, 8)
                 p.setClipPath(path)
-                p.drawPixmap(r.toRect(), pm.scaled(int(size), int(size), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                                                   Qt.TransformationMode.SmoothTransformation))
+                key = (pm.cacheKey(), int(size))
+                sq = self._squares.get(key)
+                if sq is None:
+                    if len(self._squares) > 200:
+                        self._squares.clear()
+                    sq = self._squares[key] = square(pm, int(size))
+                p.drawPixmap(r.toRect(), sq)
                 p.setClipping(False)
             else:
                 p.setBrush(QColor(t.high))
