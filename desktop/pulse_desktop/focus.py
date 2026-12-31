@@ -87,6 +87,8 @@ class FocusState:
 SOUND_PEAK = 80          # 16-bit peak above which a stream "makes sound" (~ -52 dBFS)
 ONSET_WINDOW = 0.3       # sound seen this recently = active (fast engage)
 HOLD_WINDOW = 1.0        # while we are paused for it: tolerate this much silence (quiet passages) before resuming
+SAFETY_UNSUBSCRIBED_MS = 1000
+SAFETY_SUBSCRIBED_MS = 30000
 
 
 class FocusMonitor(QObject):
@@ -110,16 +112,17 @@ class FocusMonitor(QObject):
         self._sinks_proc.finished.connect(self._sinks_listed)
         self._sub = QProcess(self)
         self._sub.readyReadStandardOutput.connect(self._on_event)
-        self._sub.finished.connect(lambda *_: QTimer.singleShot(2000, self._start_sub))
+        self._sub.started.connect(lambda: self._safety.setInterval(SAFETY_SUBSCRIBED_MS))
+        self._sub.finished.connect(self._sub_ended)
+        self._sub.errorOccurred.connect(self._sub_error)
         self._coalesce = QTimer(self, singleShot=True, interval=25, timeout=self._poll)
-        self._safety = QTimer(self, interval=1000, timeout=self._poll)
+        self._safety = QTimer(self, interval=SAFETY_UNSUBSCRIBED_MS, timeout=self._poll)
         self._eval = QTimer(self, interval=100, timeout=self._evaluate)
         self._last = NONE
 
     def start(self):
-        self._start_sub()
         self._safety.start()
-        self._eval.start()
+        self._start_sub()
         self._poll()
 
     def stop(self):
@@ -132,6 +135,14 @@ class FocusMonitor(QObject):
     def _start_sub(self):
         if self._sub.state() == QProcess.ProcessState.NotRunning:
             self._sub.start("pactl", ["subscribe"])
+
+    def _sub_ended(self, *_):
+        self._safety.setInterval(SAFETY_UNSUBSCRIBED_MS)
+        QTimer.singleShot(2000, self._start_sub)
+
+    def _sub_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self._safety.setInterval(SAFETY_UNSUBSCRIBED_MS)
 
     def _on_event(self):
         out = bytes(self._sub.readAllStandardOutput()).decode(errors="ignore")
@@ -210,6 +221,14 @@ class FocusMonitor(QObject):
         buf.frombytes(data[: len(data) // 2 * 2])
         if buf and max(max(buf), -min(buf)) > SOUND_PEAK:
             self._last_sound[key] = time.monotonic()
+            if not self._eval.isActive():
+                self._eval.start()
+
+    def _needs_eval(self) -> bool:
+        if self._last != NONE:
+            return True
+        now = time.monotonic()
+        return any(now - t <= HOLD_WINDOW for t in self._last_sound.values())
 
     def _evaluate(self):
         pause, duck, ignore = self._settings()
@@ -226,3 +245,8 @@ class FocusMonitor(QObject):
         if act != self._last:
             self._last = act
             self.changed.emit(act, self._state.reason)
+        if self._needs_eval():
+            if not self._eval.isActive():
+                self._eval.start()
+        else:
+            self._eval.stop()

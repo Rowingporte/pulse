@@ -10,7 +10,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,6 +21,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pulse.app.ui.MainViewModel
 import com.pulse.app.ui.nav.PulseRoot
 import com.pulse.app.ui.theme.PulseTheme
+import com.pulse.app.ui.theme.rememberCoverLook
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.pulse.app.ui.screens.OnboardingScreen
@@ -63,12 +66,16 @@ class MainActivity : ComponentActivity() {
         (application as PulseApp).container.sync.syncIfStale()  // opened the app: refresh from the PC if the last sync is old
         val container = (application as PulseApp).container
         setContent {
-            val themeKey by container.settings.theme.collectAsState(initial = "violet")
-            com.pulse.app.ui.theme.PulseColors.apply(themeKey)
-            PulseTheme {
-                val main: MainViewModel = viewModel(factory = viewModelFactory { initializer { MainViewModel(container) } })
+            val main: MainViewModel = viewModel(factory = viewModelFactory { initializer { MainViewModel(container) } })
+            val coverUrl by remember(main) { main.playerState.map { it.current?.artworkUri }.distinctUntilChanged() }
+                .collectAsStateWithLifecycle(main.playerState.value.current?.artworkUri)
+            PulseTheme(cover = rememberCoverLook(coverUrl).colors) {
                 NotificationPermissionOnFirstPlay(main)
-                val onboarded by remember { onboardedState(container) }.collectAsState(initial = null)
+                LaunchedEffect(Unit) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    container.updates.onAppStart()
+                }
+                val onboarded by remember { onboardedState(container) }.collectAsStateWithLifecycle(initialValue = null)
                 val scope = rememberCoroutineScope()
                 when (onboarded) {
                     true -> androidx.compose.foundation.layout.Box { PulseRoot(main); com.pulse.app.ui.components.InAppBubble(main); com.pulse.app.ui.components.RecognizeDialogs(main); com.pulse.app.ui.components.SharedDialogs(main) }
@@ -96,7 +103,7 @@ private fun NotificationPermissionOnFirstPlay(main: MainViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var asked by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val playing = main.playerState.collectAsState().value.isPlaying
+    val playing by remember(main) { main.playerState.map { it.isPlaying }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
     LaunchedEffect(playing) {
         if (playing && !asked) {
             asked = true

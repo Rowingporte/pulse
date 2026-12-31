@@ -96,4 +96,15 @@ class AppContainer(app: Application) {
     val importer by lazy { LocalImporter(app, database.tracks(), backup::relink) }
     val player by lazy { PlaybackController(app, appScope, library, settings) }
     val party by lazy { com.pulse.app.party.PartyHost(appContext, appScope, player, library, playlists, youtube) }
+    val updates by lazy {
+        val http = com.pulse.app.update.updateHttpClient(okHttp)
+        val store = com.pulse.app.update.SettingsUpdateStore(settings)
+        com.pulse.app.update.UpdateManager(
+            appScope,
+            com.pulse.app.update.UpdateChecker(com.pulse.app.update.GitHubReleaseSource(http), store, BuildConfig.VERSION_NAME),
+            com.pulse.app.update.UpdateDownloader(http, java.io.File(appContext.cacheDir, "updates")),
+            com.pulse.app.update.UpdateInstaller(appContext),
+            store,
+        )
+    }
 }

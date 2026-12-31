@@ -1,65 +1,75 @@
 package com.pulse.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.pulse.app.AppContainer
 import com.pulse.app.domain.Album
 import com.pulse.app.domain.Artist
 import com.pulse.app.domain.Playlist
+import com.pulse.app.domain.SourceType
 import com.pulse.app.domain.Track
 import com.pulse.app.ui.MainViewModel
 import com.pulse.app.ui.components.Artwork
-import com.pulse.app.ui.components.EmptyState
-import com.pulse.app.ui.components.MenuAction
-import com.pulse.app.ui.components.NameDialog
-import com.pulse.app.ui.components.TrackRow
-import com.pulse.app.ui.components.rememberImportActions
+import com.pulse.app.ui.components.HeaderTint
+import com.pulse.app.ui.components.LocalTrackActions
+import com.pulse.app.ui.components.ScreenHeader
+import com.pulse.app.ui.components.SectionHeader
 import com.pulse.app.ui.containerViewModel
+import com.pulse.app.ui.nav.LocalBottomInset
+import com.pulse.app.ui.nav.PulseNavigator
+import com.pulse.app.ui.nav.Routes
+import com.pulse.app.ui.theme.LocalCoverColors
+import com.pulse.app.ui.theme.PulseColors
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -76,201 +86,133 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
     fun removeLocal(t: Track) { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.library.removeLocal(t.id) } }
 }
 
-private enum class LibTab(val label: String, val icon: ImageVector) {
-    FAVORITES("Favoris", Icons.Rounded.FavoriteBorder),
-    ALBUMS("Albums", Icons.Rounded.Album),
-    ARTISTS("Artistes", Icons.Rounded.Person),
-    PLAYLISTS("Playlists", Icons.Rounded.PlaylistPlay),
-    LOCAL("Fichiers locaux", Icons.Rounded.FolderOpen),
-    HISTORY("Historique", Icons.Rounded.History),
-    DOWNLOADS("Téléchargés", Icons.Rounded.History),
-    RECOGNIZED("Reconnus", Icons.Rounded.History),
+/** Root rows of the Bibliothèque (D5), each opening its sub-screen route. */
+enum class LibraryEntry(val label: String, val icon: ImageVector, val route: String) {
+    PLAYLISTS("Playlists", Icons.AutoMirrored.Rounded.QueueMusic, Routes.LIBRARY_PLAYLISTS),
+    ALBUMS("Albums", Icons.Rounded.Album, Routes.LIBRARY_ALBUMS),
+    ARTISTS("Artistes", Icons.Rounded.Person, Routes.LIBRARY_ARTISTS),
+    FAVORITES("Favoris", Icons.Rounded.Favorite, Routes.LIBRARY_FAVORITES),
+    DEVICE("Sur cet appareil", Icons.Rounded.PhoneAndroid, Routes.device()),
+    HISTORY("Historique", Icons.Rounded.History, Routes.history()),
 }
 
+const val RECENT_COUNT = 6
+
 @Composable
-fun LibraryScreen(
-    main: MainViewModel,
-    onOpenAlbum: (Album) -> Unit,
-    onOpenArtist: (String) -> Unit,
-    onOpenPlaylist: (Long) -> Unit,
-    bottomPadding: Dp,
-) {
+fun LibraryScreen(main: MainViewModel, nav: PulseNavigator) {
     val vm = containerViewModel { LibraryViewModel(it) }
-    var tabName by rememberSaveable { mutableStateOf(LibTab.FAVORITES.name) }
-    val tab = LibTab.valueOf(tabName)
-    val player by main.playerState.collectAsState()
-    val favIds by main.favoriteIds.collectAsState()
-    val importer = rememberImportActions(main)
-    val favs by vm.favorites.collectAsState()
-    val albums by vm.albums.collectAsState()
-    val artists by vm.artists.collectAsState()
-    val lists by vm.playlists.collectAsState()
-    val localTracks by vm.local.collectAsState()
-    val hist by vm.history.collectAsState()
-    val downloads by main.offlineState.collectAsState()
-    val saved by androidx.compose.runtime.produceState(emptyList<Track>(), downloads.revision) { value = main.offlineTracks() }
-    val selection = com.pulse.app.ui.components.rememberSelection(tabName)
-    val recognized by main.recognizedHistory.collectAsState()
-    var importing by remember { mutableStateOf(false) }
-    var creating by remember { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(tab) { filter = "" }
-    val words = filter.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-    fun List<Track>.f() = if (words.isEmpty()) this else filter { t -> val h = "${t.title} ${t.artist} ${t.album}".lowercase(); words.all { it in h } }
-    fun <T> List<T>.g(text: (T) -> String) = if (words.isEmpty()) this else filter { x -> val h = text(x).lowercase(); words.all { it in h } }
-
-    val selectable = when (tab) {
-        LibTab.FAVORITES -> favs.f()
-        LibTab.DOWNLOADS -> saved.f()
-        LibTab.LOCAL -> localTracks.f()
-        else -> emptyList()
-    }
-    androidx.compose.runtime.CompositionLocalProvider(
-        com.pulse.app.ui.components.LocalSelection provides selection.takeIf { selectable.isNotEmpty() },
-    ) {
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.statusBarsPadding().padding(top = 12.dp)) {
-            Text("Bibliothèque", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(LibTab.entries) { t ->
-                    FilterChip(selected = tab == t, onClick = { tabName = t.name }, label = { Text(t.label) })
-                }
-            }
-            androidx.compose.material3.OutlinedTextField(
-                value = filter, onValueChange = { filter = it }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("Filtrer ${tab.label.lowercase()}") },
-                leadingIcon = { androidx.compose.material3.Icon(Icons.Rounded.Search, null) },
-                trailingIcon = { if (filter.isNotEmpty()) IconButton(onClick = { filter = "" }) { androidx.compose.material3.Icon(Icons.Rounded.Close, "Effacer") } },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-            )
-        }
-
-        com.pulse.app.ui.components.SelectionBar(
-            selection, selectable, main,
-            removeLabel = if (tab == LibTab.FAVORITES) "Retirer" else null,
-            onRemove = { list -> list.forEach { main.toggleFavorite(it) } },
-        )
-        LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding + 16.dp)) {
-            when (tab) {
-                LibTab.DOWNLOADS -> downloadsSection(main, downloads, saved.f(), player.current?.id, favIds)
-                LibTab.RECOGNIZED -> {
-                    val list = recognized.filter { (e, _) -> words.isEmpty() || words.all { w -> "${e.title} ${e.artist} ${e.album}".lowercase().contains(w) } }
-                    val playable = list.mapNotNull { it.second }
-                    if (list.isEmpty()) item { EmptyState(Icons.Rounded.History, "Aucun titre reconnu", "Utilise le micro de la recherche ou la bulle pour reconnaître le titre qui passe.") }
-                    else if (playable.isNotEmpty()) item { PlayAllBar(playable, main) }
-                    items(list.size, key = { "r${list[it].first.at}" }) { i ->
-                        val (entry, track) = list[i]
-                        val whenText = java.text.SimpleDateFormat("dd/MM à HH:mm", java.util.Locale.FRANCE).format(java.util.Date(entry.at))
-                        if (track != null) {
-                            TrackRow(track, main, player.current?.id == track.id, track.id in favIds, reason = "Reconnu le $whenText · ${entry.artist}") { main.play(playable, playable.indexOf(track)) }
-                        } else Column(
-                            Modifier.fillMaxWidth().clickable { main.openShared("${entry.artist} ${entry.title}") }.padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            Text(entry.title, style = MaterialTheme.typography.titleMedium)
-                            Text("${entry.artist} · reconnu le $whenText · introuvable sur YouTube, touche pour chercher", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                LibTab.FAVORITES -> {
-                    val list = favs.f()
-                    if (list.isEmpty()) item {
-                        EmptyState(Icons.Rounded.FavoriteBorder, if (words.isNotEmpty()) "Aucun résultat" else "Pas encore de favoris", if (words.isNotEmpty()) "Aucun favori ne correspond au filtre." else "Touchez le cœur dans le lecteur ou le menu d'un titre pour le retrouver ici.")
-                    } else {
-                        item { PlayAllBar(list, main) }
-                        items(list, key = { it.id }) { t ->
-                            TrackRow(t, main, player.current?.id == t.id, true) { main.play(list, list.indexOf(t)) }
-                        }
-                    }
-                }
-                LibTab.ALBUMS -> {
-                    val list = albums.g { "${it.name} ${it.artist}" }
-                    if (list.isEmpty()) item { EmptyState(Icons.Rounded.Album, "Aucun album", "Les albums apparaissent avec vos fichiers locaux et vos favoris.") }
-                    items(list, key = { it.key }) { a -> CollectionRow(a.artworkUri, a.name, "${a.artist} · ${a.trackCount} titres") { onOpenAlbum(a) } }
-                }
-                LibTab.ARTISTS -> {
-                    val list = artists.g { it.name }
-                    if (list.isEmpty()) item { EmptyState(Icons.Rounded.Person, "Aucun artiste", "Importez des fichiers ou ajoutez des favoris.") }
-                    items(list, key = { it.name }) { a -> CollectionRow(a.artworkUri, a.name, "${a.trackCount} titres") { onOpenArtist(a.name) } }
-                }
-                LibTab.PLAYLISTS -> {
-                    val list = lists.g { it.name }
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { creating = true }.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Créer une playlist", style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { importing = true }.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Rounded.PlaylistPlay, null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Importer une playlist (Spotify, Deezer, YouTube)", style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                    if (list.isEmpty()) item { EmptyState(Icons.Rounded.PlaylistPlay, "Aucune playlist", "Créez votre première playlist pour y ranger vos titres.") }
-                    items(list, key = { it.id }) { p -> CollectionRow(p.coverUri, p.name, "${p.trackCount} titres") { onOpenPlaylist(p.id) } }
-                }
-                LibTab.LOCAL -> {
-                    val list = localTracks.f()
-                    item {
-                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = importer.pickFiles) { Text("Importer des fichiers") }
-                            OutlinedButton(onClick = importer.scanDevice) { Text("Scanner l'appareil") }
-                        }
-                    }
-                    if (list.isEmpty()) item {
-                        EmptyState(Icons.Rounded.FolderOpen, if (words.isNotEmpty()) "Aucun résultat" else "Aucun fichier local", if (words.isNotEmpty()) "Aucun titre ne correspond au filtre." else "Importez des MP3, FLAC, AAC ou OGG depuis votre téléphone.")
-                    } else {
-                        item { PlayAllBar(list, main) }
-                        items(list, key = { it.id }) { t ->
-                            TrackRow(
-                                t, main, player.current?.id == t.id, t.id in favIds,
-                                extraMenu = listOf(MenuAction("Retirer de la bibliothèque") { vm.removeLocal(t) }),
-                            ) { main.play(list, list.indexOf(t)) }
-                        }
-                    }
-                }
-                LibTab.HISTORY -> {
-                    val list = hist.f()
-                    if (list.isEmpty()) item { EmptyState(Icons.Rounded.History, if (words.isNotEmpty()) "Aucun résultat" else "Historique vide", if (words.isNotEmpty()) "Aucun titre ne correspond au filtre." else "Les titres que vous écoutez apparaîtront ici.") }
-                    else item { PlayAllBar(list, main) }
-                    itemsIndexedKeyed(list, main, player.current?.id, favIds)
-                }
-            }
-        }
-    }
-    }
-    if (importing) NameDialog("Colle le lien de la playlist", "", "Importer", { importing = false }) { importing = false; main.openShared(it) }
-    if (creating) NameDialog("Nouvelle playlist", "", "Créer", { creating = false }) { creating = false; vm.createPlaylist(it) }
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val pairing by main.pairing.collectAsStateWithLifecycle()
+    val recent = remember(favorites) { favorites.take(RECENT_COUNT) }
+    LibraryContent(
+        recent = recent,
+        paired = pairing != null,
+        nav = nav,
+        onPlayRecent = { i -> main.play(recent, i, from = "Ajoutés récemment") },
+    )
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedKeyed(
-    list: List<Track>, main: MainViewModel, currentId: String?, favIds: Set<String>,
-) {
-    // History may contain the same track several times: key by position.
-    items(list.size, key = { "h$it" }) { i ->
-        val t = list[i]
-        TrackRow(t, main, currentId == t.id, t.id in favIds) { main.play(list, i) }
+@Composable
+fun LibraryContent(recent: List<Track>, paired: Boolean, nav: PulseNavigator, onPlayRecent: (Int) -> Unit) {
+    val bottom = LocalBottomInset.current
+    Box(Modifier.fillMaxSize()) {
+        HeaderTint()
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 16.dp)) {
+            item(key = "header") { ScreenHeader("Bibliothèque", nav, paired) }
+            items(LibraryEntry.entries, key = { it.name }) { entry -> LibraryEntryRow(entry) { nav.openLibrary(entry.route) } }
+            if (recent.isNotEmpty()) {
+                item(key = "recent-title") { SectionHeader("Ajoutés récemment", Modifier.padding(top = 14.dp, start = 4.dp)) }
+                val rows = recent.chunked(2)
+                items(rows.size, key = { "recent-$it" }) { r ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        rows[r].forEachIndexed { j, t ->
+                            GridCard(t.artworkUri, t.title, t.artist, Modifier.weight(1f)) { onPlayRecent(r * 2 + j) }
+                        }
+                        if (rows[r].size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-fun PlayAllBar(tracks: List<Track>, main: MainViewModel, offerDownload: Boolean = true) {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { main.play(tracks, 0) }) {
-            Icon(Icons.Rounded.PlayArrow, null); Text("Lire")
+private fun LibraryEntryRow(entry: LibraryEntry, onClick: () -> Unit) {
+    val accent = LocalCoverColors.current.accent
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(start = 20.dp)) {
+        Row(Modifier.height(50.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(entry.icon, null, tint = accent, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(14.dp))
+            Text(entry.label, fontSize = 17.sp, color = Color.White, modifier = Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.35f))
         }
-        OutlinedButton(onClick = { main.play(tracks, 0, shuffle = true) }) {
-            Icon(Icons.Rounded.Shuffle, null); Text("Aléatoire")
-        }
-        if (offerDownload && tracks.any { it.source != com.pulse.app.domain.SourceType.LOCAL }) {
-            OutlinedButton(onClick = { main.downloadOffline(tracks) }) { Text("⤓ Tout") }
+        HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+    }
+}
+
+/** Square cover with title and subtitle; fills its share of a 2-column grid. */
+@Composable
+fun GridCard(artwork: String?, title: String, subtitle: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
+        Artwork(artwork, null, Modifier.fillMaxWidth().aspectRatio(1f), shape = RoundedCornerShape(10.dp))
+        Text(
+            title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            color = Color.White, modifier = Modifier.padding(top = 6.dp),
+        )
+        Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Apple-style « Lire » / « Aléatoire » buttons of list headers (A63); « ⤓ Tout » for non-local tracks when [offerDownload]. */
+@Composable
+fun PlayAllBar(tracks: List<Track>, onPlay: (shuffle: Boolean) -> Unit, offerDownload: Boolean = true) {
+    val actions = LocalTrackActions.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        HeaderButton("Lire", Icons.Rounded.PlayArrow, Modifier.weight(1f)) { onPlay(false) }
+        HeaderButton("Aléatoire", Icons.Rounded.Shuffle, Modifier.weight(1f)) { onPlay(true) }
+        if (offerDownload && tracks.any { it.source != SourceType.LOCAL }) {
+            Box(
+                Modifier.height(46.dp).clip(RoundedCornerShape(12.dp)).background(PulseColors.SurfaceHigh)
+                    .clickable(role = Role.Button) { actions.download(tracks) }.padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("⤓ Tout", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
         }
     }
 }
+
+@Composable
+fun HeaderButton(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val accent = LocalCoverColors.current.accent
+    Row(
+        modifier.height(46.dp).clip(RoundedCornerShape(12.dp)).background(PulseColors.SurfaceHigh)
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, tint = accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Id of the playing track only, so lists do not recompose on every player state change (§3.5). */
+@Composable
+fun rememberCurrentId(main: MainViewModel): String? {
+    val flow = remember(main) { main.playerState.map { it.current?.id }.distinctUntilChanged() }
+    val id by flow.collectAsStateWithLifecycle(main.playerState.value.current?.id)
+    return id
+}
+
+/** Multi-word filter (A53): every lower-case word must appear in [text]. */
+fun filterWords(query: String): List<String> = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+
+fun matchesWords(words: List<String>, text: String): Boolean {
+    if (words.isEmpty()) return true
+    val haystack = text.lowercase()
+    return words.all { it in haystack }
+}
+
+fun List<Track>.filterTracks(words: List<String>): List<Track> =
+    if (words.isEmpty()) this else filter { matchesWords(words, "${it.title} ${it.artist} ${it.album}") }

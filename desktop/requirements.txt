@@ -1,4 +1,4 @@
-PyQt6
+PyQt6>=6.7
 mutagen
 python-vlc
 yt-dlp

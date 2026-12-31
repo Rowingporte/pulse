@@ -1,53 +1,80 @@
 package com.pulse.app.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
+import com.pulse.app.ui.components.tracksLabel
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.pulse.app.AppContainer
+import com.pulse.app.domain.AlbumRules
 import com.pulse.app.domain.Playlist
 import com.pulse.app.domain.Track
 import com.pulse.app.ui.MainViewModel
 import com.pulse.app.ui.components.Artwork
 import com.pulse.app.ui.components.ConfirmDialog
 import com.pulse.app.ui.components.EmptyState
+import com.pulse.app.ui.components.LocalSelection
+import com.pulse.app.ui.components.MenuAction
+import com.pulse.app.ui.components.MenuItems
 import com.pulse.app.ui.components.NameDialog
+import com.pulse.app.ui.components.SelectionBar
+import com.pulse.app.ui.components.ShazamButton
+import com.pulse.app.ui.components.TrackListSkeleton
 import com.pulse.app.ui.components.TrackRow
+import com.pulse.app.ui.components.rememberReorderState
+import com.pulse.app.ui.components.rememberSelection
+import com.pulse.app.ui.components.reorderHandle
+import com.pulse.app.ui.components.reorderItem
+import com.pulse.app.ui.components.sharePlaylist
 import com.pulse.app.ui.containerViewModel
+import com.pulse.app.ui.nav.LocalBottomInset
+import com.pulse.app.ui.nav.PulseNavigator
+import com.pulse.app.ui.screens.library.PlayTracks
+import com.pulse.app.ui.theme.PulseColors
+import com.pulse.app.ui.theme.rememberCoverLook
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,142 +97,224 @@ class PlaylistViewModel(private val c: AppContainer, val id: Long) : ViewModel()
     fun move(from: Int, to: Int) { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.playlists.move(id, from, to) } }
 }
 
+/** Large-cover header (A64): ← · actions · Shazam, centred cover tinted by its own colours, title, subtitle. */
 @Composable
-private fun DetailHeader(title: String, subtitle: String, cover: String?, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    Column(Modifier.statusBarsPadding()) {
+private fun DetailHeader(title: String, subtitle: String, cover: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    val look = rememberCoverLook(cover)
+    Column(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(look.colors.bgTop, Color.Transparent)))
+            .statusBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour") }
-            Row(Modifier.weight(1f)) {}
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", tint = Color.White) }
+            Spacer(Modifier.weight(1f))
             actions()
+            ShazamButton(compact = true)
         }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(cover, 112.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(com.pulse.app.ui.theme.PulseColors.r(12).dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Artwork(cover, 220.dp, Modifier.padding(top = 8.dp), shape = RoundedCornerShape(12.dp))
+        Text(
+            title, style = MaterialTheme.typography.headlineMedium, color = Color.White, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp),
+        )
+        Text(
+            subtitle, style = MaterialTheme.typography.titleMedium, color = look.colors.accent, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+fun AlbumScreen(main: MainViewModel, nav: PulseNavigator, artist: String, album: String) {
+    val vm = containerViewModel(key = "album/$artist/$album") { CollectionViewModel(it, it.library.albumTracks(album, artist)) }
+    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val favIds by main.favoriteIds.collectAsStateWithLifecycle()
+    CollectionContent(
+        title = album, subtitle = "$artist · ${tracksLabel(tracks.size)}", tracks = tracks,
+        currentId = rememberCurrentId(main), favIds = favIds,
+        onPlay = { list, i, shuffle -> main.play(list, i, shuffle, from = album) }, onBack = nav::back,
+    )
+}
+
+@Composable
+fun ArtistScreen(main: MainViewModel, nav: PulseNavigator, artist: String) {
+    val vm = containerViewModel(key = "artist/$artist") { CollectionViewModel(it, it.library.artistTracks(artist)) }
+    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val favIds by main.favoriteIds.collectAsStateWithLifecycle()
+    CollectionContent(
+        title = artist, subtitle = "Artiste · ${tracksLabel(tracks.size)}", tracks = tracks,
+        currentId = rememberCurrentId(main), favIds = favIds,
+        onPlay = { list, i, shuffle -> main.play(list, i, shuffle, from = artist) }, onBack = nav::back,
+        headerActions = { TextButton(onClick = { nav.searchOnline(artist) }) { Text("Chercher en ligne") } },
+    )
+}
+
+/** Album, artist and online album body: header, « Lire » / « Aléatoire », rows, multi-select (A62). */
+@Composable
+fun CollectionContent(
+    title: String,
+    subtitle: String,
+    tracks: List<Track>,
+    currentId: String?,
+    favIds: Set<String>,
+    onPlay: PlayTracks,
+    onBack: () -> Unit,
+    cover: String? = tracks.firstOrNull { it.artworkUri != null }?.artworkUri,
+    headerActions: @Composable RowScope.() -> Unit = {},
+) {
+    val selection = rememberSelection(title)
+    CompositionLocalProvider(LocalSelection provides selection) {
+        Column(Modifier.fillMaxSize()) {
+            if (selection.active) Column(Modifier.statusBarsPadding()) { SelectionBar(selection, tracks) }
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = LocalBottomInset.current + 16.dp)) {
+                item(key = "header") { DetailHeader(title, subtitle, cover, onBack, headerActions) }
+                if (tracks.isNotEmpty()) item(key = "play") { PlayAllBar(tracks, { shuffle -> onPlay(tracks, 0, shuffle) }) }
+                itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
+                    TrackRow(t, currentId == t.id, t.id in favIds) { onPlay(tracks, i, false) }
+                }
             }
         }
     }
 }
 
 @Composable
-fun AlbumScreen(main: MainViewModel, album: String, artist: String, onBack: () -> Unit, bottomPadding: Dp) {
-    val vm = containerViewModel(key = "album/$artist/$album") { CollectionViewModel(it, it.library.albumTracks(album, artist)) }
-    val tracks by vm.tracks.collectAsState()
-    CollectionBody(main, album, artist, tracks, onBack, bottomPadding)
+fun OnlineAlbumScreen(main: MainViewModel, nav: PulseNavigator) {
+    val ui by main.onlineAlbum.collectAsStateWithLifecycle()
+    val info by main.albumInfo.collectAsStateWithLifecycle()
+    val favIds by main.favoriteIds.collectAsStateWithLifecycle()
+    val found = ui as? MainViewModel.AlbumUi.Found
+    val liked = found != null && (
+        info[AlbumRules.key(found.artist, found.name)]?.liked == true || (found.tracks.isNotEmpty() && found.tracks.all { it.id in favIds })
+        )
+    OnlineAlbumContent(
+        ui = ui, liked = liked, currentId = rememberCurrentId(main), favIds = favIds,
+        onPlay = { list, i, shuffle -> main.play(list, i, shuffle, from = found?.name) },
+        onToggleLike = { a -> main.toggleAlbumLike(a.name, a.artist, a.tracks) },
+        onBack = nav::back,
+    )
 }
 
+/** Album found from the player title (A66): loading and missing states, then the list with the album ♥. */
 @Composable
-fun ArtistScreen(main: MainViewModel, artist: String, onBack: () -> Unit, bottomPadding: Dp, onSearchOnline: (String) -> Unit = {}) {
-    val vm = containerViewModel(key = "artist/$artist") { CollectionViewModel(it, it.library.artistTracks(artist)) }
-    val tracks by vm.tracks.collectAsState()
-    CollectionBody(main, artist, "Artiste", tracks, onBack, bottomPadding, onSearchOnline = { onSearchOnline(artist) })
-}
-
-@Composable
-private fun CollectionBody(main: MainViewModel, title: String, kind: String, tracks: List<Track>, onBack: () -> Unit, bottomPadding: Dp, onSearchOnline: (() -> Unit)? = null, headerActions: @Composable () -> Unit = {}) {
-    val player by main.playerState.collectAsState()
-    val favIds by main.favoriteIds.collectAsState()
-    val selection = com.pulse.app.ui.components.rememberSelection(title)
-    androidx.compose.runtime.CompositionLocalProvider(com.pulse.app.ui.components.LocalSelection provides selection) {
-    Column(Modifier.fillMaxSize()) {
-    if (selection.active) Column(Modifier.statusBarsPadding()) { com.pulse.app.ui.components.SelectionBar(selection, tracks, main) }
-    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
-        item { DetailHeader(title, "$kind · ${tracks.size} titres", tracks.firstOrNull { it.artworkUri != null }?.artworkUri, onBack) {
-            headerActions()
-            if (onSearchOnline != null) androidx.compose.material3.TextButton(onClick = onSearchOnline) { Text("Chercher en ligne") }
-        } }
-        if (tracks.isNotEmpty()) item { PlayAllBar(tracks, main) }
-        itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-            TrackRow(t, main, player.current?.id == t.id, t.id in favIds) { main.play(tracks, i) }
-        }
-    }
-    }
-    }
-}
-
-@Composable
-fun OnlineAlbumScreen(main: MainViewModel, onBack: () -> Unit, bottomPadding: Dp) {
-    val ui by main.onlineAlbum.collectAsState()
-    when (val u = ui) {
-        is MainViewModel.AlbumUi.Found -> {
-            val info by main.albumInfo.collectAsState()
-            val favIds by main.favoriteIds.collectAsState()
-            val liked = info[com.pulse.app.domain.AlbumRules.key(u.artist, u.name)]?.liked == true || (u.tracks.isNotEmpty() && u.tracks.all { it.id in favIds })
-            CollectionBody(main, u.name, u.artist, u.tracks, onBack, bottomPadding, headerActions = {
-                IconButton(onClick = { main.toggleAlbumLike(u.name, u.artist, u.tracks) }) {
+fun OnlineAlbumContent(
+    ui: MainViewModel.AlbumUi?,
+    liked: Boolean,
+    currentId: String?,
+    favIds: Set<String>,
+    onPlay: PlayTracks,
+    onToggleLike: (MainViewModel.AlbumUi.Found) -> Unit,
+    onBack: () -> Unit,
+) {
+    when (ui) {
+        is MainViewModel.AlbumUi.Found -> CollectionContent(
+            title = ui.name, subtitle = "${ui.artist} · ${tracksLabel(ui.tracks.size)}", tracks = ui.tracks,
+            currentId = currentId, favIds = favIds, onPlay = onPlay, onBack = onBack,
+            cover = ui.cover ?: ui.tracks.firstOrNull { it.artworkUri != null }?.artworkUri,
+            headerActions = {
+                IconButton(onClick = { onToggleLike(ui) }) {
                     Icon(
                         if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         if (liked) "Retirer l'album des favoris" else "Liker l'album",
-                        tint = if (liked) com.pulse.app.ui.theme.PulseColors.Coral else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (liked) PulseColors.Coral else Color.White,
                     )
                 }
-            })
+            },
+        )
+        is MainViewModel.AlbumUi.Loading -> Column(Modifier.fillMaxSize()) {
+            DetailHeader("Album", "Recherche de l'album de « ${ui.title} »…", null, onBack)
+            TrackListSkeleton(modifier = Modifier.padding(top = 16.dp))
         }
-        else -> Column(Modifier.fillMaxSize()) {
-            DetailHeader("Album", (u as? MainViewModel.AlbumUi.Loading)?.let { "Recherche de l'album de « ${it.title} »…" } ?: (u as? MainViewModel.AlbumUi.Missing)?.message.orEmpty(), null, onBack)
-        }
+        is MainViewModel.AlbumUi.Missing -> Column(Modifier.fillMaxSize()) { DetailHeader("Album", ui.message, null, onBack) }
+        null -> Column(Modifier.fillMaxSize()) { DetailHeader("Album", "", null, onBack) }
     }
 }
 
 @Composable
-fun PlaylistScreen(main: MainViewModel, id: Long, onBack: () -> Unit, bottomPadding: Dp) {
+fun PlaylistScreen(main: MainViewModel, nav: PulseNavigator, id: Long) {
     val vm = containerViewModel(key = "playlist/$id") { PlaylistViewModel(it, id) }
-    val playlist by vm.playlist.collectAsState()
-    val tracks by vm.tracks.collectAsState()
-    val player by main.playerState.collectAsState()
-    val favIds by main.favoriteIds.collectAsState()
+    val playlist by vm.playlist.collectAsStateWithLifecycle()
+    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val favIds by main.favoriteIds.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    PlaylistContent(
+        playlist = playlist, tracks = tracks, currentId = rememberCurrentId(main), favIds = favIds,
+        onPlay = { list, i, shuffle -> main.play(list, i, shuffle, from = playlist?.name) },
+        onBack = nav::back,
+        onShare = { p -> sharePlaylist(context, p.name, tracks) },
+        onRename = vm::rename,
+        onDelete = vm::delete,
+        onRemove = { list -> list.forEach(vm::remove) },
+        onMove = vm::move,
+    )
+}
+
+/** Playlist (A67): Partager / Renommer / Supprimer, drag ≡ to reorder (one [onMove] on drop), « Retirer ». */
+@Composable
+fun PlaylistContent(
+    playlist: Playlist?,
+    tracks: List<Track>,
+    currentId: String?,
+    favIds: Set<String>,
+    onPlay: PlayTracks,
+    onBack: () -> Unit,
+    onShare: (Playlist) -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit,
+    onRemove: (List<Track>) -> Unit,
+    onMove: (from: Int, to: Int) -> Unit,
+) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-
     val p = playlist
-    if (p == null) { // deleted (or not loaded yet)
-        Column(Modifier.statusBarsPadding()) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour") }
+    if (p == null) {
+        Box(Modifier.statusBarsPadding()) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", tint = Color.White) }
         }
         return
     }
-
-    val selection = com.pulse.app.ui.components.rememberSelection(id)
-    androidx.compose.runtime.CompositionLocalProvider(com.pulse.app.ui.components.LocalSelection provides selection) {
-    Column(Modifier.fillMaxSize()) {
-    if (selection.active) Column(Modifier.statusBarsPadding()) {
-        com.pulse.app.ui.components.SelectionBar(selection, tracks, main, removeLabel = "Retirer", onRemove = { list -> list.forEach { vm.remove(it) } })
-    }
-    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
-        item {
-            DetailHeader(p.name, "Playlist · ${p.trackCount} titres", p.coverUri, onBack) {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                IconButton(onClick = { sharePlaylist(context, p.name, tracks) }, enabled = tracks.isNotEmpty()) { Icon(Icons.Rounded.Share, "Partager") }
-                IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Renommer") }
-                IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Supprimer") }
+    val selection = rememberSelection(p.id)
+    val listState = rememberLazyListState()
+    val reorder = rememberReorderState(listState, tracks.size, onMove)
+    CompositionLocalProvider(LocalSelection provides selection) {
+        Column(Modifier.fillMaxSize()) {
+            if (selection.active) Column(Modifier.statusBarsPadding()) {
+                SelectionBar(selection, tracks, removeLabel = "Retirer", onRemove = onRemove)
+            }
+            LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = LocalBottomInset.current + 16.dp)) {
+                item(key = "header") {
+                    DetailHeader(p.name, "Playlist · ${tracksLabel(p.trackCount)}", p.coverUri ?: tracks.firstOrNull { it.artworkUri != null }?.artworkUri, onBack) {
+                        IconButton(onClick = { onShare(p) }, enabled = tracks.isNotEmpty()) { Icon(Icons.Rounded.Share, "Partager", tint = Color.White) }
+                        IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Renommer", tint = Color.White) }
+                        IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Supprimer", tint = Color.White) }
+                    }
+                }
+                if (tracks.isEmpty()) item(key = "empty") {
+                    EmptyState(Icons.AutoMirrored.Rounded.QueueMusic, "Playlist vide", "Ajoutez des titres depuis le menu ⋮ d'un morceau ou depuis le lecteur.")
+                } else item(key = "play") { PlayAllBar(tracks, { shuffle -> onPlay(tracks, 0, shuffle) }) }
+                itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
+                    val dragging = reorder.draggingKey == t.id
+                    val extra = remember(t) { MenuItems(MenuAction("Retirer") { onRemove(listOf(t)) }) }
+                    Row(
+                        Modifier.reorderItem(reorder, t.id).background(if (dragging) PulseColors.SurfaceHigh else Color.Transparent),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TrackRow(t, currentId == t.id, t.id in favIds, Modifier.weight(1f), extraMenu = extra) { onPlay(tracks, i, false) }
+                        Box(
+                            Modifier.padding(end = 4.dp).size(44.dp).reorderHandle(reorder, t.id, i, tracks.indices),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.DragHandle, "Déplacer", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
             }
         }
-        if (tracks.isEmpty()) item {
-            EmptyState(
-                Icons.AutoMirrored.Rounded.QueueMusic, "Playlist vide",
-                "Ajoutez des titres depuis le menu ⋮ d'un morceau ou depuis le lecteur.",
-            )
-        } else item { PlayAllBar(tracks, main) }
-        itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    TrackRow(
-                        t, main, player.current?.id == t.id, t.id in favIds,
-                        extraMenu = listOf(com.pulse.app.ui.components.MenuAction("Retirer de la playlist") { vm.remove(t) }),
-                    ) { main.play(tracks, i) }
-                }
-                Column {
-                    IconButton(onClick = { vm.move(i, i - 1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Monter") }
-                    IconButton(onClick = { vm.move(i, i + 1) }, enabled = i < tracks.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, "Descendre") }
-                }
-            }
-        }
     }
-    }
-    }
-    if (renaming) NameDialog("Renommer la playlist", p.name, "Renommer", { renaming = false }) { renaming = false; vm.rename(it) }
+    if (renaming) NameDialog("Renommer la playlist", p.name, "Renommer", { renaming = false }) { renaming = false; onRename(it) }
     if (deleting) ConfirmDialog("Supprimer la playlist ?", "« ${p.name} » sera supprimée (les titres restent dans votre bibliothèque).", "Supprimer", { deleting = false }) {
-        deleting = false; vm.delete(); onBack()
+        deleting = false
+        onDelete()
+        onBack()
     }
 }

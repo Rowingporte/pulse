@@ -32,7 +32,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         c.settings.youtubeEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val messages: Flow<String> = merge(_messages.asSharedFlow(), player.errors, c.radioMessages)
+    val messages: Flow<String> = merge(_messages.asSharedFlow(), player.errors, c.radioMessages, c.updates.messages)
 
     val smart: StateFlow<com.pulse.app.data.prefs.SettingsStore.Smart> =
         c.settings.smart.stateIn(viewModelScope, SharingStarted.Eagerly, com.pulse.app.data.prefs.SettingsStore.Smart())
@@ -43,8 +43,26 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
 
     init { player.connect() }
 
-    fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) {
-        if (onPc.value && pairing.value != null) pcPlay(tracks, index, shuffle) else player.play(tracks, index, shuffle)
+    private val favoriteFeedback = FavoriteFeedback(c.library, c.taste)
+
+    private val _feedback = MutableStateFlow<Map<String, Int>>(emptyMap())
+    /** Opinion per track id (1, -1, or 0 once removed): drives « Retirer l'avis ». */
+    val feedback: StateFlow<Map<String, Int>> = _feedback.asStateFlow()
+
+    private val _playingFrom = MutableStateFlow<String?>(null)
+    /** Label of what the local queue was started from (« Depuis X »), null when unknown. */
+    val playingFrom: StateFlow<String?> = _playingFrom.asStateFlow()
+
+    init {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) { refreshFeedback() }
+        viewModelScope.launch(com.pulse.app.core.safeHandler) { c.dataChanged.collect { refreshFeedback() } }
+    }
+
+    private suspend fun refreshFeedback() { _feedback.value = c.taste.feedback() }
+
+    fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false, from: String? = null) {
+        if (onPc.value && pairing.value != null) pcPlay(tracks, index, shuffle)
+        else { _playingFrom.value = from; player.play(tracks, index, shuffle) }
     }
     /**
      * Tapping a search result plays THAT track and lets the infinite radio continue from it — not the other 15
@@ -84,8 +102,14 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun setBubble(on: Boolean) { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.settings.setRecognizeBubble(on) } }
     fun startRecognize() = c.recognition.start()
     fun dismissRecognize() = c.recognition.dismiss()
-    fun playRecognized(t: Track) = c.recognition.play(t)
-    fun likeRecognized(t: Track) = c.recognition.like(t)
+    fun playRecognized(t: Track) {
+        _playingFrom.value = null
+        c.recognition.play(t)
+    }
+    fun likeRecognized(t: Track) {
+        c.recognition.like(t)
+        viewModelScope.launch(com.pulse.app.core.safeHandler) { favoriteFeedback.liked(listOf(t)); refreshFeedback() }
+    }
 
     sealed interface SharedUi {
         data object Idle : SharedUi
@@ -119,7 +143,12 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun dismissShared() { sharedJob?.cancel(); sharedUi.value = SharedUi.Idle }
 
     fun likeTracks(tracks: List<Track>) {
-        viewModelScope.launch(com.pulse.app.core.safeHandler) { c.library.setFavorites(tracks, true); _messages.tryEmit("♥ Ajouté aux favoris") }
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            c.library.setFavorites(tracks, true)
+            favoriteFeedback.liked(tracks)
+            refreshFeedback()
+            _messages.tryEmit("♥ Ajouté aux favoris")
+        }
     }
 
     /** Creates the playlist now and fills it in the background, title after title, so leaving the screen does not stop it. */
@@ -187,9 +216,9 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun toggleFavorite(t: Track) {
         val was = t.id in favoriteIds.value
         viewModelScope.launch(com.pulse.app.core.safeHandler) {
-            c.library.toggleFavorite(t)
+            favoriteFeedback.toggle(t, was)
+            refreshFeedback()
             _messages.tryEmit(if (was) "Retiré des favoris" else "Ajouté aux favoris")
-            if (!was) c.taste.notifyLiked(t)  // a like changes the mood now: the radio re-plans what has not played yet
         }
     }
 
@@ -286,7 +315,17 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun feedback(t: Track, value: Int) {
         viewModelScope.launch(com.pulse.app.core.safeHandler) {
             c.taste.setFeedback(t, value)
+            refreshFeedback()
             _messages.tryEmit(when (value) { 1 -> "👍 Noté : plus de titres comme ça"; -1 -> "👎 Noté : ce titre sera évité"; else -> "Avis retiré" })
+        }
+    }
+
+    /** 👎 « Je n'aime pas »: -1 and skip it now if it is playing. */
+    fun dislike(t: Track) {
+        viewModelScope.launch(com.pulse.app.core.safeHandler) {
+            favoriteFeedback.dislike(t, isCurrent = playerState.value.current?.id == t.id) { player.next() }
+            refreshFeedback()
+            _messages.tryEmit("👎 Noté : ce titre sera évité")
         }
     }
 
@@ -329,6 +368,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     } catch (e: com.pulse.app.core.SourceException) { e.message }
 
     fun unpairPc() {
+        _onPc.value = false
         viewModelScope.launch(com.pulse.app.core.safeHandler) {
             val p = c.settings.pairingNow()
             if (p != null) runCatching { c.lan.call(p, "POST", "/unpair") }  // best effort: the PC may be off
@@ -402,4 +442,17 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun setYoutubeEnabled(enabled: Boolean) { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.settings.setYoutubeEnabled(enabled) } }
     fun clearHistory() { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.library.clearHistory(); _messages.tryEmit("Historique effacé") } }
     fun notify(msg: String) { _messages.tryEmit(msg) }
+
+    val updateUi: StateFlow<com.pulse.app.update.UpdateUi> = c.updates.state
+    val updateChecking: StateFlow<Boolean> = c.updates.checking
+    val updateCheckEnabled: StateFlow<Boolean> =
+        c.settings.updatePrefs.map { it.enabled }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setUpdateCheck(on: Boolean) { viewModelScope.launch(com.pulse.app.core.safeHandler) { c.settings.setUpdateCheck(on) } }
+    fun checkUpdateNow() = c.updates.checkNow()
+    fun downloadUpdate() = c.updates.download()
+    fun installUpdate() = c.updates.install()
+    fun allowUpdateInstall() = c.updates.allowInstall()
+    fun dismissUpdate() = c.updates.dismiss()
+    fun updateResumed() = c.updates.onResume()
 }

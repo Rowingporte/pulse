@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 import vlc
@@ -19,6 +20,8 @@ from .sources import WARMER, SourceError, forget_stream_url, resolve_stream, sta
 DUCK_LEVEL = 0.3
 QUEUE_WINDOW = 30   # tracks queued ahead when a long list is played; the rest (backlog) is added as playback advances
 TOPUP = 20
+WAKE_GRACE = 3.0
+IDLE_STATES = (vlc.State.NothingSpecial, vlc.State.Paused, vlc.State.Stopped, vlc.State.Ended)
 
 
 class _Resolve(QRunnable):
@@ -105,7 +108,8 @@ class Player(QObject):
         self._holds: set[str] = set()
         self._held = False
         self._tick = QTimer(self, interval=300, timeout=self._on_tick)
-        self._tick.start()
+        self._awake_until = 0.0
+        self._wake()
         self._save_timer = QTimer(self, interval=5000, timeout=self.save_position)
         self._save_timer.start()
         self._apply_volume()
@@ -200,7 +204,18 @@ class Player(QObject):
         self.modes_changed.emit(self.queue.shuffle, self.queue.repeat)
         self.position.emit(self._pending_seek, self.queue.current.duration if self.queue.current else 0)
 
+    def _wake(self) -> None:
+        self._awake_until = time.monotonic() + WAKE_GRACE
+        if not self._tick.isActive():
+            self._tick.start()
+
+    def _can_sleep(self) -> bool:
+        if self._playing or self._loading or self._fade_timer.isActive() or time.monotonic() < self._awake_until:
+            return False
+        return self._mp.get_state() in IDLE_STATES
+
     def toggle(self) -> None:
+        self._wake()
         self._clear_holds()  # an explicit user action always wins over automatic holds
         if self._playing:
             self._mp.pause()
@@ -214,6 +229,7 @@ class Player(QObject):
             self.toggle()
 
     def pause(self) -> None:
+        self._wake()
         self._clear_holds()
         if self._playing:
             self._mp.pause()
@@ -241,6 +257,7 @@ class Player(QObject):
     def seek_seconds(self, s: float) -> None:
         if self._mp.get_media() is not None:
             self._mp.set_time(int(max(0, s) * 1000))
+            self._wake()
 
     def set_shuffle(self, on: bool) -> None:
         self.queue.set_shuffle(on)
@@ -254,6 +271,7 @@ class Player(QObject):
         self.db.remember([track])
         was_empty = not self.queue.tracks
         self.queue.add(track, next_)
+        self._wake()
         if was_empty:
             self.queue.index = 0
             self.track_changed.emit(self.queue.current)
@@ -275,6 +293,7 @@ class Player(QObject):
         if not fresh:
             return
         self.queue.extend(fresh)
+        self._wake()
         if auto:
             self._auto_ids.update(t.id for t in fresh)
         self._persist_queue()
@@ -353,6 +372,7 @@ class Player(QObject):
                 self.stop()
 
     def stop(self) -> None:
+        self._wake()
         self.finalize_listen()
         self._token += 1
         self._clear_holds()
@@ -373,7 +393,12 @@ class Player(QObject):
             self._held = True
             if note:
                 self.notice.emit(note)
-            self._fade_to(0.0, 0.12, done=lambda: self._mp.pause() if self._held else None)
+            self._fade_to(0.0, 0.12, done=self._pause_if_held)
+
+    def _pause_if_held(self) -> None:
+        if self._held:
+            self._mp.pause()
+            self._wake()
 
     def release(self, reason: str, note: str = "") -> None:
         self._holds.discard(reason)
@@ -382,6 +407,7 @@ class Player(QObject):
             if note:
                 self.notice.emit(note)
             self._mp.play()
+            self._wake()
             self._fade_to(1.0, 0.35)
 
     def _clear_holds(self) -> None:
@@ -438,6 +464,7 @@ class Player(QObject):
         self._recorded = None
         self._started = False
         self._fading_out = False
+        self._wake()
         self._mp.stop()
         self._setup_gain(t)
         # new track: start silent and fade in (the previous one faded out near its end)
@@ -519,6 +546,7 @@ class Player(QObject):
             media.add_option(":network-caching=300")
         self._mp.set_media(media)
         self._mp.play()
+        self._wake()
         self.quality_changed.emit("")
         QTimer.singleShot(1500, lambda tk=token, u=url, m=media: self._probe_quality(tk, u, m))
         if self._output:
@@ -540,6 +568,7 @@ class Player(QObject):
         if self._pending_seek:
             self._mp.set_time(int(self._pending_seek * 1000))
             self._pending_seek = 0.0
+            self._wake()
 
     def _fail(self, msg: str) -> None:
         self._loading = self._playing = False
@@ -556,6 +585,11 @@ class Player(QObject):
         return q.repeat != REPEAT_OFF or q.index != q._order[-1] if q._order else False
 
     def _on_tick(self) -> None:
+        self._update_from_vlc()
+        if self._can_sleep():
+            self._tick.stop()
+
+    def _update_from_vlc(self) -> None:
         st = self._mp.get_state()
         playing = st == vlc.State.Playing
         loading = st in (vlc.State.Opening, vlc.State.Buffering) or (self._loading and st == vlc.State.NothingSpecial)

@@ -2,6 +2,7 @@ import os
 import sys
 from pathlib import Path
 
+__version__ = "2.0.0"
 APP_NAME = "Pulse"
 IS_WINDOWS = sys.platform == "win32"
 FROZEN = bool(getattr(sys, "frozen", False))

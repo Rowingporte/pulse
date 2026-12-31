@@ -31,7 +31,7 @@ class SmartVolume(private val player: ExoPlayer, private val smart: () -> Settin
     fun attach() {
         player.addListener(this)
         enhancer = runCatching { LoudnessEnhancer(player.audioSessionId).apply { enabled = true } }.getOrNull()
-        tick()
+        if (player.isPlaying) startTicker()
     }
 
     fun detach() {
@@ -59,6 +59,22 @@ class SmartVolume(private val player: ExoPlayer, private val smart: () -> Settin
         }
     }
 
+    private val ticker = object : Runnable {
+        override fun run() {
+            tick()
+            handler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    private fun startTicker() {
+        handler.removeCallbacks(ticker)
+        ticker.run()
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) startTicker() else handler.removeCallbacks(ticker)
+    }
+
     /** Position watcher: starts the fade-out when the track is about to end and something follows. */
     private fun tick() {
         val f = smart().fadeSecs
@@ -71,7 +87,6 @@ class SmartVolume(private val player: ExoPlayer, private val smart: () -> Settin
                 fadeTo(0f, (remaining / 1000f - 0.2f).coerceAtLeast(0.3f))
             }
         }
-        handler.postDelayed(::tick, 250)
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -120,5 +135,8 @@ class SmartVolume(private val player: ExoPlayer, private val smart: () -> Settin
         apply()
     }
 
-    companion object { private const val STEP_MS = 40 }
+    companion object {
+        private const val STEP_MS = 40
+        private const val TICK_MS = 250L
+    }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.pulse.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.1.9"
+        versionCode = 200
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -32,6 +32,15 @@ android {
 
     kotlinOptions {
         jvmTarget = "1.8"
+        val composePlugin = "plugin:androidx.compose.compiler.plugins.kotlin"
+        freeCompilerArgs += listOf("-P", "$composePlugin:strongSkipping=true")
+        if (project.findProperty("composeReports") == "1") {
+            val reports = layout.buildDirectory.dir("compose_reports").get().asFile.absolutePath
+            freeCompilerArgs += listOf(
+                "-P", "$composePlugin:reportsDestination=$reports",
+                "-P", "$composePlugin:metricsDestination=$reports",
+            )
+        }
     }
 
     buildFeatures {
@@ -56,6 +65,10 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            all {
+                it.maxHeapSize = "1g"
+                it.maxParallelForks = 1
+            }
         }
     }
 
@@ -110,6 +123,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
@@ -118,6 +132,9 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.13")
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation("app.cash.turbine:turbine:1.1.0")
+    testImplementation(platform("androidx.compose:compose-bom:2024.06.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.lifecycle:lifecycle-runtime-testing:2.8.4")
 
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.1")

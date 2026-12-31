@@ -51,6 +51,29 @@ class SettingsStore(private val context: Context) {
         val lanCursor = longPreferencesKey("lan_cursor")
         val lanLastPush = longPreferencesKey("lan_last_push")
         val lanLastSync = longPreferencesKey("lan_last_sync")
+        val updateCheck = booleanPreferencesKey("update_check_enabled")
+        val updateLastCheck = longPreferencesKey("update_last_check")
+        val updateLatest = androidx.datastore.preferences.core.stringPreferencesKey("update_latest")
+        val updateDismissed = androidx.datastore.preferences.core.stringPreferencesKey("update_dismissed")
+        val updateDismissedAt = longPreferencesKey("update_dismissed_at")
+    }
+
+    data class UpdatePrefs(val enabled: Boolean = true, val lastCheck: Long = 0, val latest: String? = null, val dismissed: String? = null, val dismissedAt: Long = 0)
+
+    val updatePrefs: Flow<UpdatePrefs> = context.dataStore.data.map {
+        UpdatePrefs(it[K.updateCheck] ?: true, it[K.updateLastCheck] ?: 0L, it[K.updateLatest], it[K.updateDismissed], it[K.updateDismissedAt] ?: 0L)
+    }.distinctUntilChanged()
+
+    suspend fun updatePrefsNow(): UpdatePrefs = updatePrefs.first()
+
+    suspend fun setUpdateCheck(on: Boolean) { context.dataStore.edit { it[K.updateCheck] = on } }
+
+    suspend fun saveUpdateCheck(at: Long, latest: String?) {
+        context.dataStore.edit { it[K.updateLastCheck] = at; if (latest == null) it.remove(K.updateLatest) else it[K.updateLatest] = latest }
+    }
+
+    suspend fun dismissUpdate(version: String, at: Long) {
+        context.dataStore.edit { it[K.updateDismissed] = version; it[K.updateDismissedAt] = at }
     }
 
     /** Smart-playback switches shared by the service and the UI. */

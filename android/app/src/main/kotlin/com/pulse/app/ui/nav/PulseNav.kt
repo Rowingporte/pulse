@@ -1,6 +1,5 @@
 package com.pulse.app.ui.nav
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -8,209 +7,245 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.pulse.app.domain.Track
 import com.pulse.app.ui.MainViewModel
+import com.pulse.app.ui.components.LocalRecognition
+import com.pulse.app.ui.components.LocalTrackActions
 import com.pulse.app.ui.components.MiniPlayer
+import com.pulse.app.ui.components.PcBar
 import com.pulse.app.ui.components.PlaylistPickerSheet
+import com.pulse.app.ui.components.TabBar
+import com.pulse.app.ui.components.UpdateBannerSlot
+import com.pulse.app.ui.components.rememberRecognition
+import com.pulse.app.ui.components.rememberTrackActions
 import com.pulse.app.ui.screens.AlbumScreen
 import com.pulse.app.ui.screens.ArtistScreen
 import com.pulse.app.ui.screens.HomeScreen
 import com.pulse.app.ui.screens.LibraryScreen
+import com.pulse.app.ui.screens.OnlineAlbumScreen
+import com.pulse.app.ui.screens.PartyScreen
 import com.pulse.app.ui.screens.PlayerScreen
 import com.pulse.app.ui.screens.PlaylistScreen
+import com.pulse.app.ui.screens.RemoteScreen
 import com.pulse.app.ui.screens.SearchScreen
+import com.pulse.app.ui.screens.library.AlbumsScreen
+import com.pulse.app.ui.screens.library.ArtistsScreen
+import com.pulse.app.ui.screens.library.DeviceScreen
+import com.pulse.app.ui.screens.library.FavoritesScreen
+import com.pulse.app.ui.screens.library.HistoryScreen
+import com.pulse.app.ui.screens.library.PlaylistsScreen
+import com.pulse.app.ui.screens.settings.SettingsScreen
 import com.pulse.app.ui.theme.PulseColors
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
-private enum class Tab(val route: String, val label: String, val on: ImageVector, val off: ImageVector) {
-    HOME("home", "Accueil", Icons.Rounded.Home, Icons.Outlined.Home),
-    SEARCH("search", "Recherche", Icons.Rounded.Search, Icons.Outlined.Search),
-    LIBRARY("library", "Bibliothèque", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
+/** [PulseNavigator] over the NavHost; leaving for another screen also closes the player overlay. */
+class NavControllerNavigator(
+    private val nav: NavHostController,
+    private val shell: ShellState,
+    private val main: MainViewModel,
+) : PulseNavigator {
+    private fun go(route: String) {
+        shell.closePlayer()
+        nav.navigate(route) { launchSingleTop = true }
+    }
+
+    private fun push(route: String) {
+        shell.closePlayer()
+        nav.navigate(route)
+    }
+
+    fun selectTab(tab: Tab) {
+        shell.closePlayer()
+        nav.navigate(tab.route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    override fun openPlaylist(id: Long) = push(Routes.playlist(id))
+    override fun openAlbum(artist: String, album: String) = push(Routes.album(artist, album))
+    override fun openArtist(name: String) = push(Routes.artist(name))
+    override fun openOnlineAlbumOf(track: Track) {
+        main.openAlbumOf(track)
+        go(Routes.ONLINE_ALBUM)
+    }
+    override fun openLibrary(route: String) = if (route == Routes.LIBRARY) selectTab(Tab.LIBRARY) else go(route)
+    override fun openSettings() = go(Routes.SETTINGS)
+    override fun openParty() = go(Routes.PARTY)
+    override fun openRemote() = go(Routes.REMOTE)
+    override fun searchOnline(q: String) {
+        main.requestSearch(q)
+        shell.closePlayer()
+        nav.navigate(Routes.SEARCH) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+        }
+    }
+    override fun openPlayer(queue: Boolean) = shell.openPlayer(queue)
+    override fun back() {
+        if (nav.previousBackStackEntry != null) nav.popBackStack()
+    }
 }
 
 @Composable
 fun PulseRoot(main: MainViewModel) {
-    val nav = rememberNavController()
-    val backEntry by nav.currentBackStackEntryAsState()
-
-    val state by main.playerState.collectAsState()
-    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    val navController = rememberNavController()
+    val shell = rememberSaveable(saver = ShellState.Saver) { ShellState() }
+    val navigator = remember(navController, shell, main) { NavControllerNavigator(navController, shell, main) }
     val snackbar = remember { SnackbarHostState() }
-    val playlistTarget by main.playlistTarget.collectAsState()
-    val playlists by main.playlists.collectAsState()
+    val backEntry by navController.currentBackStackEntryAsState()
+    var lastTab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    val routeTab = Tab.of(backEntry?.destination?.route)
+    LaunchedEffect(routeTab) { if (routeTab != null) lastTab = routeTab }
 
-    LaunchedEffect(Unit) { main.messages.collect { snackbar.showSnackbar(it) } }
-    BackHandler(enabled = playerOpen) { playerOpen = false }
+    LaunchedEffect(main) { main.messages.collect { snackbar.showSnackbar(it) } }
 
+    CompositionLocalProvider(
+        LocalTrackActions provides rememberTrackActions(main, navigator),
+        LocalRecognition provides rememberRecognition(main),
+    ) {
+        ShellChrome(
+            selectedTab = routeTab ?: lastTab,
+            onSelectTab = navigator::selectTab,
+            snackbar = snackbar,
+            bottomSlot = { NowPlayingSlot(main, navigator, active = !shell.playerOpen) },
+            banner = { UpdateBannerSlot(main) },
+        ) { PulseNavHost(navController, main, navigator) }
+
+        PlayerOverlay(main, navigator, shell)
+        PlaylistPicker(main)
+    }
+}
+
+/**
+ * Layout of the shell, free of any ViewModel (tests drive it): content fills the screen and scrolls under the
+ * floating stack (snackbars, [bottomSlot] = mini-player or PC bar, tab bar). [LocalBottomInset] is the measured
+ * height of that stack.
+ */
+@Composable
+fun ShellChrome(
+    selectedTab: Tab?,
+    onSelectTab: (Tab) -> Unit,
+    snackbar: SnackbarHostState,
+    bottomSlot: @Composable () -> Unit,
+    banner: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    var inset by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxSize().background(PulseColors.Background)) {
-        Scaffold(
-            containerColor = PulseColors.Background,
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                Column {
-                    val onPc by main.onPc.collectAsState()
-                    val pcName = main.pairing.collectAsState().value?.serverName.orEmpty()
-                    if (onPc) androidx.compose.foundation.layout.Row(
-                        Modifier.fillMaxWidth().background(PulseColors.Violet).clickable { nav.navigate("remote") { launchSingleTop = true } }
-                            .padding(start = 16.dp, end = 4.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Text("💻 Lecture sur ${pcName.ifEmpty { "le PC" }} · télécommande", color = androidx.compose.ui.graphics.Color.White,
-                            style = androidx.compose.material3.MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1)
-                        androidx.compose.material3.TextButton(onClick = { main.setOnPc(false) }) {
-                            Text("📱 Revenir", color = androidx.compose.ui.graphics.Color.White)
-                        }
-                    }
-                    MiniPlayer(state, main, onOpen = { playerOpen = true })
-                    NavigationBar(containerColor = PulseColors.Surface) {
-                        Tab.entries.forEach { tab ->
-                            val selected = backEntry?.destination?.hierarchy?.any { it.route == tab.route } == true
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    nav.navigate(tab.route) {
-                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(if (selected) tab.on else tab.off, tab.label) },
-                                label = { Text(tab.label) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = PulseColors.Violet, selectedTextColor = PulseColors.Violet,
-                                    indicatorColor = PulseColors.SurfaceHigh,
-                                ),
-                            )
-                        }
-                    }
-                }
-            },
-        ) { inner ->
-            val bottom = 0.dp
-            androidx.compose.runtime.CompositionLocalProvider(
-                com.pulse.app.ui.components.LocalOpenArtist provides { a: String -> nav.navigate("artist/${Uri.encode(a)}") },
-            ) {
-            NavHost(
-                nav, startDestination = Tab.HOME.route,
-                modifier = Modifier.padding(inner),
-                enterTransition = { fadeIn() },
-                exitTransition = { fadeOut() },
-            ) {
-                composable(Tab.HOME.route) {
-                    HomeScreen(
-                        main, onOpenPlaylist = { nav.navigate("playlist/$it") },
-                        onOpenLibrary = { nav.navigate(Tab.LIBRARY.route) { launchSingleTop = true } },
-                        onOpenRemote = { nav.navigate("remote") },
-                        onOpenParty = { nav.navigate("party") },
-                        bottomPadding = bottom,
-                    )
-                }
-                composable(Tab.SEARCH.route) {
-                    SearchScreen(
-                        main,
-                        onOpenAlbum = { nav.navigate("album/${Uri.encode(it.artist)}/${Uri.encode(it.name)}") },
-                        onOpenArtist = { nav.navigate("artist/${Uri.encode(it)}") },
-                        onOpenPlaylist = { nav.navigate("playlist/$it") },
-                        bottomPadding = bottom,
-                    )
-                }
-                composable(Tab.LIBRARY.route) {
-                    LibraryScreen(
-                        main,
-                        onOpenAlbum = { nav.navigate("album/${Uri.encode(it.artist)}/${Uri.encode(it.name)}") },
-                        onOpenArtist = { nav.navigate("artist/${Uri.encode(it)}") },
-                        onOpenPlaylist = { nav.navigate("playlist/$it") },
-                        bottomPadding = bottom,
-                    )
-                }
-                composable("party") { com.pulse.app.ui.screens.PartyScreen(onBack = { nav.popBackStack() }, bottomPadding = bottom) }
-                composable("remote") { com.pulse.app.ui.screens.RemoteScreen(main, onBack = { nav.popBackStack() }) }
-                composable("playlist/{id}", listOf(navArgument("id") { type = NavType.LongType })) { e ->
-                    PlaylistScreen(main, e.arguments!!.getLong("id"), onBack = { nav.popBackStack() }, bottomPadding = bottom)
-                }
-                composable("album/{artist}/{album}") { e ->
-                    AlbumScreen(
-                        main, e.arguments!!.getString("album").orEmpty(), e.arguments!!.getString("artist").orEmpty(),
-                        onBack = { nav.popBackStack() }, bottomPadding = bottom,
-                    )
-                }
-                composable("onlinealbum") { com.pulse.app.ui.screens.OnlineAlbumScreen(main, onBack = { nav.popBackStack() }, bottomPadding = bottom) }
-                composable("artist/{artist}") { e ->
-                    ArtistScreen(
-                        main, e.arguments!!.getString("artist").orEmpty(), onBack = { nav.popBackStack() }, bottomPadding = bottom,
-                        onSearchOnline = { q ->
-                            main.requestSearch(q)
-                            nav.navigate(Tab.SEARCH.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                            }
-                        },
-                    )
-                }
-            }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = playerOpen && state.current != null,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
+        CompositionLocalProvider(LocalBottomInset provides inset) { content() }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { inset = with(density) { it.height.toDp() } },
         ) {
-            // Surface supplies the light-on-dark content colour for the overlay.
-            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = PulseColors.Background) {
-                PlayerScreen(
-                    main, onClose = { playerOpen = false },
-                    onOpenArtist = { playerOpen = false; nav.navigate("artist/${Uri.encode(it)}") },
-                    onOpenAlbum = { t -> playerOpen = false; main.openAlbumOf(t); nav.navigate("onlinealbum") { launchSingleTop = true } },
-                )
-            }
+            banner()
+            bottomSlot()
+            TabBar(selectedTab, onSelectTab)
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = inset))
     }
+}
 
-    playlistTarget?.let { t ->
-        PlaylistPickerSheet(
-            t, playlists, onDismiss = main::dismissPlaylist,
-            onPick = { main.addToPlaylist(it.id, it.name, t) },
-            onCreate = { main.createPlaylistAndAdd(it, t) },
-        )
+@Composable
+private fun NowPlayingSlot(main: MainViewModel, nav: PulseNavigator, active: Boolean) {
+    val onPc by main.onPc.collectAsStateWithLifecycle()
+    val pairing by main.pairing.collectAsStateWithLifecycle()
+    val pc = pairing
+    if (onPc && pc != null) {
+        PcBar(pc.serverName, onOpenRemote = nav::openRemote, onLeave = { main.setOnPc(false) })
+    } else {
+        MiniPlayer(main, onOpen = { nav.openPlayer() }, active = active)
     }
+}
 
+@Composable
+private fun PulseNavHost(navController: NavHostController, main: MainViewModel, nav: PulseNavigator) {
+    NavHost(
+        navController, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize(),
+        enterTransition = { fadeIn() }, exitTransition = { fadeOut() },
+    ) {
+        composable(Routes.HOME) { HomeScreen(main, nav) }
+        composable(Routes.SEARCH) { SearchScreen(main, nav) }
+        composable(Routes.LIBRARY) { LibraryScreen(main, nav) }
+        composable(Routes.LIBRARY_FAVORITES) { FavoritesScreen(main, nav) }
+        composable(Routes.LIBRARY_ALBUMS) { AlbumsScreen(main, nav) }
+        composable(Routes.LIBRARY_ARTISTS) { ArtistsScreen(main, nav) }
+        composable(Routes.LIBRARY_PLAYLISTS) { PlaylistsScreen(main, nav) }
+        composable(Routes.LIBRARY_DEVICE, listOf(navArgument("tab") { type = NavType.StringType; defaultValue = Routes.DEVICE_DOWNLOADS })) { e ->
+            DeviceScreen(main, nav, e.arguments?.getString("tab") ?: Routes.DEVICE_DOWNLOADS)
+        }
+        composable(Routes.LIBRARY_HISTORY, listOf(navArgument("tab") { type = NavType.StringType; defaultValue = Routes.HISTORY_PLAYED })) { e ->
+            HistoryScreen(main, nav, e.arguments?.getString("tab") ?: Routes.HISTORY_PLAYED)
+        }
+        composable(Routes.PLAYLIST, listOf(navArgument("id") { type = NavType.LongType })) { e ->
+            PlaylistScreen(main, nav, e.arguments?.getLong("id") ?: -1L)
+        }
+        composable(Routes.ALBUM) { e ->
+            AlbumScreen(main, nav, e.arguments?.getString("artist").orEmpty(), e.arguments?.getString("album").orEmpty())
+        }
+        composable(Routes.ARTIST) { e -> ArtistScreen(main, nav, e.arguments?.getString("artist").orEmpty()) }
+        composable(Routes.ONLINE_ALBUM) { OnlineAlbumScreen(main, nav) }
+        composable(Routes.SETTINGS) { SettingsScreen(main, nav) }
+        composable(Routes.PARTY) { PartyScreen(main, nav) }
+        composable(Routes.REMOTE) { RemoteScreen(main, nav) }
+    }
+}
+
+@Composable
+private fun PlayerOverlay(main: MainViewModel, nav: PulseNavigator, shell: ShellState) {
+    val hasTrack by remember(main) { main.playerState.map { it.current != null }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(main.playerState.value.current != null)
+    BackHandler(enabled = shell.playerOpen) { if (shell.queueOpen) shell.queueOpen = false else shell.closePlayer() }
+    AnimatedVisibility(
+        visible = shell.playerOpen && hasTrack,
+        enter = slideInVertically { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = PulseColors.Background) { PlayerScreen(main, nav, shell) }
+    }
+}
+
+@Composable
+private fun PlaylistPicker(main: MainViewModel) {
+    val target by main.playlistTarget.collectAsStateWithLifecycle()
+    val t = target ?: return
+    val playlists by main.playlists.collectAsStateWithLifecycle()
+    PlaylistPickerSheet(
+        t, playlists, onDismiss = main::dismissPlaylist,
+        onPick = { main.addToPlaylist(it.id, it.name, t) },
+        onCreate = { main.createPlaylistAndAdd(it, t) },
+    )
 }

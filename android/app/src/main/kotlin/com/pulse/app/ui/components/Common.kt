@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -43,7 +45,7 @@ import com.pulse.app.ui.theme.PulseColors
 
 /** Cover art with a gradient + note placeholder that also shows while loading / on failure. */
 @Composable
-fun Artwork(url: String?, size: Dp?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(com.pulse.app.ui.theme.PulseColors.r(8).dp)) {
+fun Artwork(url: String?, size: Dp?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
     val sized = if (size != null) modifier.size(size) else modifier
     Box(
         sized
@@ -130,7 +132,7 @@ fun TrackListSkeleton(rows: Int = 6, modifier: Modifier = Modifier) {
     Column(modifier.alpha(alpha.value).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         repeat(rows) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(com.pulse.app.ui.theme.PulseColors.r(8).dp)).background(PulseColors.SurfaceHigh))
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(PulseColors.SurfaceHigh))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.height(12.dp).fillMaxWidth(0.55f).clip(CircleShape).background(PulseColors.SurfaceHigh))
                     Box(Modifier.height(10.dp).fillMaxWidth(0.35f).clip(CircleShape).background(PulseColors.SurfaceHigh))
@@ -139,3 +141,21 @@ fun TrackListSkeleton(rows: Int = 6, modifier: Modifier = Modifier) {
         }
     }
 }
+
+@Composable
+fun CollectionRow(artwork: String?, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Artwork(artwork, 56.dp)
+        Column(Modifier.weight(1f)) {
+            Text(title, maxLines = 1, style = MaterialTheme.typography.titleMedium, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, maxLines = 1, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** « 1 titre », « 12 titres » (French: 0 and 1 are singular). */
+fun tracksLabel(count: Int): String = if (count <= 1) "$count titre" else "$count titres"

@@ -1,158 +1,210 @@
 package com.pulse.app.ui.components
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pulse.app.domain.Track
 import com.pulse.app.recognize.BubbleService
+import com.pulse.app.recognize.BubbleView
 import com.pulse.app.recognize.RecognizeState
 import com.pulse.app.ui.MainViewModel
+import com.pulse.app.ui.theme.LocalCoverColors
+import com.pulse.app.ui.theme.PulseColors
+import com.pulse.app.ui.theme.rememberCoverLook
 
-/** Asks for the user's agreement (sound goes to Shazam) and the microphone permission once, then runs the action. */
-class RecognizeGate(val request: (then: () -> Unit) -> Unit)
+@Immutable
+class RecognizeCallbacks(
+    val onDismiss: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onLike: (Track) -> Unit = {},
+    val onPlay: (Track) -> Unit = {},
+)
 
-@Composable
-fun rememberRecognizeGate(main: MainViewModel): RecognizeGate {
-    val context = LocalContext.current
-    val consent by main.recognizeConsent.collectAsState()
-    var asking by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val action = pending
-        pending = null
-        if (granted) action?.invoke() else main.notify("Permission du micro refusée")
-    }
-    fun withMic(action: () -> Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
-        else { pending = action; permission.launch(Manifest.permission.RECORD_AUDIO) }
-    }
-    if (asking) AlertDialog(
-        onDismissRequest = { asking = false; pending = null },
-        title = { Text("Reconnaître un titre") },
-        text = {
-            Text(
-                "Pulse écoute avec le micro (de 4 à 13 secondes, jusqu'à ce que le titre soit trouvé) et envoie des empreintes de ce son à Shazam. " +
-                    "C'est la seule fonction qui envoie des données sonores hors de ton téléphone. Elle passe par un accès non officiel à Shazam et peut cesser de marcher.",
-            )
-        },
-        confirmButton = { TextButton(onClick = { asking = false; main.acceptRecognize(); pending?.let { action -> withMic(action) } }) { Text("Continuer") } },
-        dismissButton = { TextButton(onClick = { asking = false; pending = null }) { Text("Annuler") } },
-    )
-    return remember(consent) {
-        RecognizeGate { action -> if (consent) withMic(action) else { pending = action; asking = true } }
-    }
-}
-
-/** Microphone button of the search bar: listens through the floating bubble when allowed, or in a dialog otherwise. */
-@Composable
-fun RecognizeButton(main: MainViewModel) {
-    val context = LocalContext.current
-    val gate = rememberRecognizeGate(main)
-    IconButton(onClick = {
-        gate.request { if (!BubbleService.listen(context)) main.startRecognize() }
-    }) { Icon(Icons.Rounded.Mic, "Reconnaître un titre") }
-}
-
-/** In-app answers: the result (a bit more visible than over other apps) and, without the overlay permission, the listening dialog. */
 @Composable
 fun RecognizeDialogs(main: MainViewModel) {
     val context = LocalContext.current
-    val state by main.recognizeUi.collectAsState()
-    when (val s = state) {
+    val state by main.recognizeUi.collectAsStateWithLifecycle()
+    val bubble by main.bubbleEnabled.collectAsStateWithLifecycle()
+    val callbacks = remember(main) {
+        RecognizeCallbacks(
+            onDismiss = main::dismissRecognize,
+            onRetry = main::startRecognize,
+            onLike = main::likeRecognized,
+            onPlay = main::playRecognized,
+        )
+    }
+    RecognizeContent(state, showListening = !BubbleService.canShow(context) && !bubble, callbacks)
+}
+
+@Composable
+fun RecognizeContent(
+    state: RecognizeState,
+    showListening: Boolean,
+    callbacks: RecognizeCallbacks,
+) {
+    when (state) {
         RecognizeState.Idle -> Unit
-        RecognizeState.Listening -> if (!BubbleService.canShow(context) && !main.bubbleEnabled.value) AlertDialog(
-            onDismissRequest = { main.dismissRecognize() },
+        RecognizeState.Listening -> if (showListening) AlertDialog(
+            onDismissRequest = callbacks.onDismiss,
+            containerColor = PulseColors.SurfaceHigh,
+            shape = RoundedCornerShape(20.dp),
             title = { Text("J'écoute…") },
             text = {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.padding(4.dp))
+                    CircularProgressIndicator(Modifier.padding(4.dp), color = LocalCoverColors.current.accent)
                     Text("Approche le téléphone de la musique. J'arrête dès que je trouve (13 s maximum).")
                 }
             },
-            confirmButton = { TextButton(onClick = { main.dismissRecognize() }) { Text("Annuler") } },
+            confirmButton = { TextButton(onClick = callbacks.onDismiss) { Text("Annuler", color = Color.White) } },
         )
         is RecognizeState.Failed -> AlertDialog(
-            onDismissRequest = { main.dismissRecognize() },
+            onDismissRequest = callbacks.onDismiss,
+            containerColor = PulseColors.SurfaceHigh,
+            shape = RoundedCornerShape(20.dp),
             title = { Text("Reconnaissance") },
-            text = { Text(s.message) },
-            confirmButton = { TextButton(onClick = { main.startRecognize() }) { Text("Réessayer") } },
-            dismissButton = { TextButton(onClick = { main.dismissRecognize() }) { Text("Fermer") } },
+            text = { Text(state.message) },
+            confirmButton = { TextButton(onClick = callbacks.onRetry) { Text("Réessayer", color = LocalCoverColors.current.accent) } },
+            dismissButton = { TextButton(onClick = callbacks.onDismiss) { Text("Fermer", color = Color.White) } },
         )
-        is RecognizeState.Result -> AlertDialog(
-            onDismissRequest = { main.dismissRecognize() },
-            title = { Text("Titre reconnu") },
-            text = {
-                Column {
-                    Text(s.match.title, style = MaterialTheme.typography.titleLarge)
-                    Text(s.match.artist, style = MaterialTheme.typography.bodyLarge)
-                    if (s.match.album.isNotBlank()) Text(s.match.album + if (s.match.year.isNotBlank()) " · ${s.match.year}" else "", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (s.track == null) Text("Introuvable sur YouTube.", modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            confirmButton = {
-                Row {
-                    if (s.track != null) TextButton(onClick = { main.likeRecognized(s.track) }) { Text("♥ Favoris") }
-                    if (s.track != null) TextButton(onClick = { main.playRecognized(s.track) }) { Text("▶ Lire") }
-                }
-            },
-            dismissButton = { TextButton(onClick = { main.dismissRecognize() }) { Text("Fermer") } },
-        )
+        is RecognizeState.Result -> RecognizeResultSheet(state, callbacks)
     }
 }
 
-/** The bubble inside Pulse itself (no special permission): drag it along the edge, tap it to listen. It is the same animated logo as the overlay one. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecognizeResultSheet(result: RecognizeState.Result, callbacks: RecognizeCallbacks) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val match = result.match
+    val art = match.artworkUrl.ifBlank { null }
+    val look = rememberCoverLook(art)
+    val colors = look.colors
+    ModalBottomSheet(
+        onDismissRequest = callbacks.onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.bgTop,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.4f)) },
+    ) {
+        CompositionLocalProvider(LocalCoverColors provides colors) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(colors.bgTop, colors.bgBottom)))
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Titre reconnu", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(16.dp))
+                Artwork(art, 220.dp, shape = RoundedCornerShape(14.dp))
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    match.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text(match.artist, color = Color.White.copy(alpha = 0.8f), fontSize = 17.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (match.album.isNotBlank()) Text(
+                    match.album + if (match.year.isNotBlank()) " · ${match.year}" else "",
+                    color = Color.White.copy(alpha = 0.55f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+                )
+                Spacer(Modifier.height(24.dp))
+                val track = result.track
+                if (track == null) {
+                    Text("Introuvable sur YouTube.", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(12.dp))
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SheetButton("♥ Favoris", Color.White.copy(alpha = 0.16f), Color.White, Modifier.weight(1f)) { callbacks.onLike(track) }
+                        SheetButton("▶ Lire", colors.accent, colors.onAccent, Modifier.weight(1f)) { callbacks.onPlay(track) }
+                    }
+                }
+                TextButton(onClick = callbacks.onDismiss, modifier = Modifier.padding(top = 8.dp)) { Text("Fermer", color = Color.White.copy(alpha = 0.8f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetButton(text: String, background: Color, content: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(50.dp).clip(CircleShape).background(background).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = content, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+}
+
 @Composable
 fun InAppBubble(main: MainViewModel) {
     val context = LocalContext.current
-    val enabled by main.bubbleEnabled.collectAsState()
+    val enabled by main.bubbleEnabled.collectAsStateWithLifecycle()
     if (!enabled || BubbleService.canShow(context)) return
-    val state by main.recognizeUi.collectAsState()
-    val gate = rememberRecognizeGate(main)
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val state by main.recognizeUi.collectAsStateWithLifecycle()
+    val gate by rememberUpdatedState(rememberRecognizeGate(main))
+    val density = LocalDensity.current
     val canvas = 84.dp
     val core = with(density) { 50.dp.toPx() }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
         val sizePx = with(density) { canvas.toPx() }
         val edge = (sizePx - core) / 2f
-        var x by remember(widthPx) { mutableStateOf(widthPx - sizePx + edge) }
-        var y by remember(heightPx) { mutableStateOf(heightPx * 0.38f) }
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { com.pulse.app.recognize.BubbleView(it, core) },
+        var x by remember(widthPx) { mutableFloatStateOf(widthPx - sizePx + edge) }
+        var y by remember(heightPx) { mutableFloatStateOf(heightPx * 0.38f) }
+        AndroidView(
+            factory = { BubbleView(it, core) },
             update = { it.listening = state == RecognizeState.Listening },
             modifier = Modifier
-                .offset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }
+                .offset { IntOffset(x.toInt(), y.toInt()) }
                 .size(canvas)
                 .pointerInput(Unit) {
                     detectTapGestures {

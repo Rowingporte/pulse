@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.pulse.app.domain.SourceType
 import com.pulse.app.domain.Track
-import com.pulse.app.ui.MainViewModel
 import com.pulse.app.ui.theme.PulseColors
 
 /** Multiple selection of the lists that provide it: started by a long press on a row. */
@@ -55,15 +54,15 @@ fun rememberSelection(key: Any?): TrackSelection = remember(key) { TrackSelectio
 fun SelectionBar(
     selection: TrackSelection,
     tracks: List<Track>,
-    main: MainViewModel,
     removeLabel: String? = null,
     onRemove: (List<Track>) -> Unit = {},
 ) {
     if (!selection.active) return
     BackHandler { selection.clear() }
+    val actions = LocalTrackActions.current
     val chosen = tracks.filter { selection.contains(it) }
     val remote = chosen.filter { it.source != SourceType.LOCAL }
-    val saved = remote.filter { main.isOffline(it) }
+    val saved = remote.filter { actions.downloadState(it) == DownloadState.SAVED }
     fun act(action: () -> Unit) {
         action()
         selection.clear()
@@ -74,8 +73,8 @@ fun SelectionBar(
     ) {
         Text("${chosen.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 8.dp))
         TextButton(onClick = { selection.set(tracks) }) { Text("Tout") }
-        if (remote.size > saved.size) TextButton(onClick = { act { main.downloadOffline(remote) } }) { Text("⤓ Télécharger") }
-        if (saved.isNotEmpty()) TextButton(onClick = { act { main.removeOffline(saved) } }) { Text("Suppr. dl") }
+        if (remote.size > saved.size) TextButton(onClick = { act { actions.download(remote) } }) { Text("⤓ Télécharger") }
+        if (saved.isNotEmpty()) TextButton(onClick = { act { actions.freeSpace(saved) } }) { Text("Libérer l'espace") }
         if (removeLabel != null) TextButton(onClick = { act { onRemove(chosen) } }) { Text(removeLabel) }
         TextButton(onClick = { selection.clear() }) { Text("✕") }
     }

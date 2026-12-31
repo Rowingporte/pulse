@@ -1,7 +1,11 @@
 package com.pulse.app.ui.screens
 
+import com.pulse.app.ui.components.ShazamButton
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,8 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -23,26 +31,41 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.pulse.app.AppContainer
@@ -51,7 +74,11 @@ import com.pulse.app.ui.MainViewModel
 import com.pulse.app.ui.components.Artwork
 import com.pulse.app.ui.components.EmptyState
 import com.pulse.app.ui.containerViewModel
-import com.pulse.app.ui.theme.PulseColors
+import com.pulse.app.ui.nav.LocalBottomInset
+import com.pulse.app.ui.nav.PulseNavigator
+import com.pulse.app.ui.theme.CoverBackdrop
+import com.pulse.app.ui.theme.LocalCoverColors
+import com.pulse.app.ui.theme.rememberCoverLook
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -137,99 +164,251 @@ class RemoteViewModel(private val c: AppContainer) : ViewModel() {
     }
 }
 
+@Immutable
+class RemoteCallbacks(
+    val onBack: () -> Unit = {},
+    val onSetOnPc: (Boolean) -> Unit = {},
+    val onCommand: (String, List<Pair<String, Any>>) -> Unit = { _, _ -> },
+)
+
+private const val TICK_MS = 500L
+
 @Composable
-fun RemoteScreen(main: MainViewModel, onBack: () -> Unit) {
+fun rememberRemotePosition(st: RemoteState, clock: () -> Long = System::currentTimeMillis): State<Long> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentClock by rememberUpdatedState(clock)
+    val now = remember { mutableLongStateOf(clock()) }
+    LaunchedEffect(st.playing, st.receivedAt, lifecycle) {
+        if (!st.playing) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now.longValue = currentClock()
+                delay(TICK_MS)
+            }
+        }
+    }
+    return remember(st) {
+        derivedStateOf {
+            val dur = st.track?.durationMs ?: 0L
+            if (!st.playing) st.positionMs
+            else (st.positionMs + (now.longValue - st.receivedAt).coerceAtLeast(0)).coerceAtMost(if (dur > 0) dur else Long.MAX_VALUE)
+        }
+    }
+}
+
+@Composable
+fun RemoteScreen(main: MainViewModel, nav: PulseNavigator) {
     val vm = containerViewModel { RemoteViewModel(it) }
-    val st by vm.state.collectAsState()
-    val queue by vm.queue.collectAsState()
-    val status by vm.status.collectAsState()
+    val st by vm.state.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    val status by vm.status.collectAsStateWithLifecycle()
+    val onPc by main.onPc.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.run() } }
+    val position = rememberRemotePosition(st)
+    val callbacks = remember(vm, main, nav) {
+        RemoteCallbacks(
+            onBack = nav::back,
+            onSetOnPc = main::setOnPc,
+            onCommand = { cmd, extra -> vm.cmd(cmd, *extra.toTypedArray()) },
+        )
+    }
+    RemoteContent(status, st, queue, onPc, position, callbacks)
+}
 
-    // local ticker between pushes (the PC sends one update per second while playing)
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(st.playing) { while (st.playing) { now = System.currentTimeMillis(); delay(500) } }
-    val dur = st.track?.durationMs ?: 0L
-    val pos = if (st.playing) (st.positionMs + (now - st.receivedAt)).coerceAtMost(if (dur > 0) dur else Long.MAX_VALUE) else st.positionMs
+@Composable
+fun RemoteContent(
+    status: String,
+    st: RemoteState,
+    queue: List<RemoteTrack>,
+    onPc: Boolean,
+    position: State<Long>,
+    callbacks: RemoteCallbacks,
+) {
+    val art = st.track?.art
+    val look = rememberCoverLook(art)
+    CompositionLocalProvider(LocalCoverColors provides look.colors) {
+        Box(Modifier.fillMaxSize()) {
+            CoverBackdrop(art, showCover = false)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val coverSide = min(maxWidth - 64.dp, 320.dp)
+                LazyColumn(Modifier.fillMaxSize()) {
+                    item { RemoteTopBar(status, callbacks.onBack) }
+                    item { OnPcCard(onPc, callbacks.onSetOnPc) }
+                    val t = st.track
+                    if (t == null) {
+                        item {
+                            EmptyState(
+                                Icons.Rounded.PlayArrow, "Rien en lecture sur le PC",
+                                "Lance un titre depuis Pulse Desktop ou active « Lire mes choix sur le PC » et lance un titre depuis le téléphone.",
+                            )
+                        }
+                    } else {
+                        item {
+                            Box(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 24.dp), contentAlignment = Alignment.Center) {
+                                Artwork(t.art, coverSide, shape = RoundedCornerShape(12.dp))
+                            }
+                        }
+                        item {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(t.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(t.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = { callbacks.onCommand("like", emptyList()) }) {
+                                    Icon(Icons.Rounded.FavoriteBorder, "Aimer sur le PC", tint = Color.White)
+                                }
+                            }
+                        }
+                        item { RemoteSeekBar(t.durationMs, position, callbacks) }
+                        item { RemoteControls(st, callbacks) }
+                        item { RemoteVolume(st.volume, callbacks) }
+                    }
+                    if (queue.isNotEmpty()) {
+                        item {
+                            Text(
+                                "File d'attente du PC", color = Color.White, style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 8.dp),
+                            )
+                        }
+                        itemsIndexed(queue) { i, q -> RemoteQueueRow(q, current = i == st.queueIndex, auto = i in st.auto) { callbacks.onCommand("jump", listOf("index" to i)) } }
+                    }
+                    item { Spacer(Modifier.height(LocalBottomInset.current + 24.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteTopBar(status: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Retour", tint = Color.White, modifier = Modifier.padding(start = 6.dp)) }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Télécommande", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(status, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        }
+        ShazamButton(compact = true)
+    }
+}
+
+@Composable
+private fun OnPcCard(onPc: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = LocalCoverColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.10f))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Lire mes choix sur le PC", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Recherche, favoris, albums, lire ensuite : tout part sur le PC", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(
+            checked = onPc, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White, checkedTrackColor = colors.accent, checkedBorderColor = colors.accent,
+                uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.2f), uncheckedBorderColor = Color.Transparent,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun whiteSlider() = SliderDefaults.colors(
+    thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+    disabledThumbColor = Color.White.copy(alpha = 0.4f), disabledInactiveTrackColor = Color.White.copy(alpha = 0.15f),
+)
+
+@Composable
+private fun RemoteSeekBar(dur: Long, position: State<Long>, callbacks: RemoteCallbacks) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
-    var volDrag by remember { mutableStateOf<Float?>(null) }
+    val pos = position.value
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
+        Slider(
+            value = if (dragging) dragFraction else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
+            onValueChange = { dragging = true; dragFraction = it },
+            onValueChangeFinished = { callbacks.onCommand("seek", listOf("positionMs" to (dragFraction * dur).toLong())); dragging = false },
+            enabled = dur > 0,
+            colors = whiteSlider(),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(Format.duration(if (dragging) (dragFraction * dur).toLong() else pos), color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.weight(1f))
+            Text("-" + Format.duration((dur - pos).coerceAtLeast(0)), color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour") }
-            Column(Modifier.weight(1f)) {
-                Text("Télécommande", style = MaterialTheme.typography.titleLarge)
-                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+@Composable
+private fun RemoteControls(st: RemoteState, callbacks: RemoteCallbacks) {
+    val accent = LocalCoverColors.current.accent
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = { callbacks.onCommand("shuffle", listOf("value" to !st.shuffle)) }) {
+            Icon(Icons.Rounded.Shuffle, "Aléatoire", tint = if (st.shuffle) accent else Color.White.copy(alpha = 0.8f))
         }
-        val onPc by main.onPc.collectAsState()
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Lire mes choix sur le PC", style = MaterialTheme.typography.bodyLarge)
-                Text("Recherche, favoris, albums, lire ensuite : tout part sur le PC", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            androidx.compose.material3.Switch(checked = onPc, onCheckedChange = { main.setOnPc(it) })
+        IconButton(onClick = { callbacks.onCommand("prev", emptyList()) }, Modifier.size(56.dp)) {
+            Icon(Icons.Rounded.SkipPrevious, "Précédent", Modifier.size(40.dp), tint = Color.White)
         }
-        val t = st.track
-        if (t == null) {
-            EmptyState(Icons.Rounded.PlayArrow, "Rien en lecture sur le PC", "Lance un titre depuis Pulse Desktop ou active « Lire mes choix sur le PC » et lance un titre depuis le téléphone.")
-        } else {
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(t.art, 96.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(com.pulse.app.ui.theme.PulseColors.r(12).dp))
-                Column(Modifier.weight(1f)) {
-                    Text(t.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(t.artist, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                IconButton(onClick = { vm.cmd("like") }) { Icon(Icons.Rounded.FavoriteBorder, "Aimer sur le PC") }
-            }
-            Slider(
-                value = if (dragging) dragFraction else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
-                onValueChange = { dragging = true; dragFraction = it },
-                onValueChangeFinished = { vm.cmd("seek", "positionMs" to (dragFraction * dur).toLong()); dragging = false },
-                enabled = dur > 0,
+        Box(
+            Modifier.size(72.dp).clip(CircleShape).background(Color.White).clickable(role = Role.Button) { callbacks.onCommand("toggle", emptyList()) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (st.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (st.playing) "Pause" else "Lecture", Modifier.size(42.dp), tint = Color.Black)
+        }
+        IconButton(onClick = { callbacks.onCommand("next", emptyList()) }, Modifier.size(56.dp)) {
+            Icon(Icons.Rounded.SkipNext, "Suivant", Modifier.size(40.dp), tint = Color.White)
+        }
+        IconButton(onClick = { callbacks.onCommand("repeat", listOf("value" to (st.repeat + 1) % 3)) }) {
+            Icon(if (st.repeat == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Répéter", tint = if (st.repeat != 0) accent else Color.White.copy(alpha = 0.8f))
+        }
+    }
+}
+
+@Composable
+private fun RemoteVolume(volume: Int, callbacks: RemoteCallbacks) {
+    var volDrag by remember { mutableStateOf<Float?>(null) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = Color.White.copy(alpha = 0.65f))
+        Slider(
+            value = volDrag ?: (volume / 100f), onValueChange = { volDrag = it },
+            onValueChangeFinished = { volDrag?.let { callbacks.onCommand("volume", listOf("value" to (it * 100).toInt())) }; volDrag = null },
+            colors = whiteSlider(),
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        )
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, "Volume du PC", tint = Color.White.copy(alpha = 0.65f))
+    }
+}
+
+@Composable
+private fun RemoteQueueRow(q: RemoteTrack, current: Boolean, auto: Boolean, onClick: () -> Unit) {
+    val accent = LocalCoverColors.current.accent
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (current) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Artwork(q.art, 44.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                (if (auto) "∞ " else "") + q.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = if (current) accent else Color.White,
             )
-            Row(Modifier.fillMaxWidth()) {
-                Text(Format.duration(if (dragging) (dragFraction * dur).toLong() else pos), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                Text(Format.duration(dur), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.cmd("shuffle", "value" to !st.shuffle) }) {
-                    Icon(Icons.Rounded.Shuffle, "Aléatoire", tint = if (st.shuffle) PulseColors.Violet else MaterialTheme.colorScheme.onSurface)
-                }
-                IconButton(onClick = { vm.cmd("prev") }, Modifier.size(52.dp)) { Icon(Icons.Rounded.SkipPrevious, "Précédent", Modifier.size(34.dp)) }
-                IconButton(onClick = { vm.cmd("toggle") }, Modifier.size(64.dp)) {
-                    Icon(if (st.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (st.playing) "Pause" else "Lecture", Modifier.size(44.dp), tint = PulseColors.Violet)
-                }
-                IconButton(onClick = { vm.cmd("next") }, Modifier.size(52.dp)) { Icon(Icons.Rounded.SkipNext, "Suivant", Modifier.size(34.dp)) }
-                IconButton(onClick = { vm.cmd("repeat", "value" to (st.repeat + 1) % 3) }) {
-                    Icon(if (st.repeat == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Répéter", tint = if (st.repeat != 0) PulseColors.Violet else MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.VolumeUp, "Volume du PC", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Slider(
-                    value = volDrag ?: (st.volume / 100f), onValueChange = { volDrag = it },
-                    onValueChangeFinished = { volDrag?.let { vm.cmd("volume", "value" to (it * 100).toInt()) }; volDrag = null },
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
+            Text(q.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
         }
-        if (queue.isNotEmpty()) {
-            Text("File d'attente du PC", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-            LazyColumn(Modifier.weight(1f)) {
-                itemsIndexed(queue) { i, q ->
-                    Row(Modifier.fillMaxWidth().clickable { vm.cmd("jump", "index" to i) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Artwork(q.art, 40.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text((if (i in st.auto) "∞ " else "") + q.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-                                color = if (i == st.queueIndex) PulseColors.Violet else MaterialTheme.colorScheme.onSurface)
-                            Text(q.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        } else Spacer(Modifier.height(1.dp))
     }
 }

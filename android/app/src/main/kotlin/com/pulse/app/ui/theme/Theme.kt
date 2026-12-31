@@ -1,15 +1,19 @@
 package com.pulse.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -18,54 +22,40 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-class Palette(
-    val key: String, val label: String,
-    val background: Color, val surface: Color, val surfaceHigh: Color, val accent: Color, val secondary: Color, val heart: Color,
-    val onSurface: Color, val muted: Color, val onAccent: Color, val glow: Color, val brand: List<Color>,
-    val corner: Int, val cornerLarge: Int,
-)
-
-val Palettes = listOf(
-    Palette(
-        "violet", "Violet",
-        Color(0xFF0B0B12), Color(0xFF14141F), Color(0xFF1E1E2D), Color(0xFF8B5CF6), Color(0xFF22D3EE), Color(0xFFFB7185),
-        Color(0xFFF4F4F8), Color(0xFFA3A3B8), Color.White, Color(0xFF8B5CF6).copy(alpha = 0.35f), listOf(Color(0xFF8B5CF6), Color(0xFFFB7185)),
-        12, 20,
-    ),
-    Palette(
-        "mono", "Noir & blanc",
-        Color(0xFF000000), Color(0xFF000000), Color(0xFF1F1F1F), Color(0xFFFFFFFF), Color(0xFFD9D9D9), Color(0xFFFFFFFF),
-        Color(0xFFFFFFFF), Color(0xFF9A9A9A), Color.Black, Color(0xFFFFFFFF).copy(alpha = 0.10f), listOf(Color.White, Color(0xFFD9D9D9)),
-        3, 6,
-    ),
-)
-
-/** Single place to re-skin the app: every colour is read through here, so switching [apply] recomposes the whole UI. */
+/** Static neutrals of the dark UI. The accent that follows the cover lives in [LocalCoverColors]. */
 object PulseColors {
-    private var palette by mutableStateOf(Palettes[0])
-    val key get() = palette.key
-    val corner get() = palette.corner
-    val cornerLarge get() = palette.cornerLarge
+    const val corner = 12
+    const val cornerLarge = 20
 
-    fun r(n: Int): Int = if (palette.key == "mono") maxOf(2, n / 4) else n
+    fun r(n: Int): Int = n
 
-    fun apply(key: String) { palette = Palettes.firstOrNull { it.key == key } ?: Palettes[0] }
-
-    val Background get() = palette.background
-    val Surface get() = palette.surface
-    val SurfaceHigh get() = palette.surfaceHigh
-    val Violet get() = palette.accent
-    val Cyan get() = palette.secondary
-    val Coral get() = palette.heart
-    val OnSurface get() = palette.onSurface
-    val OnSurfaceMuted get() = palette.muted
-    val OnAccent get() = palette.onAccent
-    val Glow get() = palette.glow
+    val Background = Color(0xFF0A0A0B)
+    val Surface = Color(0xFF141416)
+    val SurfaceHigh = Color(0xFF1F1F23)
+    val Violet = Color(0xFF8B5CF6)
+    val Cyan = Color(0xFF22D3EE)
+    val Coral = Color(0xFFFB7185)
+    val OnSurface = Color(0xFFF4F4F8)
+    val OnSurfaceMuted = Color(0xFFA3A3B8)
+    val OnAccent = Color.White
+    val Glow = Violet.copy(alpha = 0.35f)
     val Error = Color(0xFFFF6B6B)
-    val BrandBrush get() = Brush.linearGradient(palette.brand)
+    val BrandBrush = Brush.linearGradient(listOf(Violet, Coral))
 }
 
-private fun scheme() = darkColorScheme(
+/** Palette of the current cover: accent for progress, selection and active pills; bgTop/bgBottom for tinted surfaces. */
+@Immutable
+data class CoverColors(val base: Color, val accent: Color, val bgTop: Color, val bgBottom: Color, val onAccent: Color) {
+    companion object {
+        val Default: CoverColors = from(CoverPalette.derive(CoverPalette.VIOLET))
+
+        fun from(c: CoverColorsArgb) = CoverColors(Color(c.base), Color(c.accent), Color(c.bgTop), Color(c.bgBottom), Color(c.onAccent))
+    }
+}
+
+val LocalCoverColors = compositionLocalOf { CoverColors.Default }
+
+private val scheme = darkColorScheme(
     primary = PulseColors.Violet,
     onPrimary = PulseColors.OnAccent,
     secondary = PulseColors.Cyan,
@@ -83,7 +73,7 @@ private fun scheme() = darkColorScheme(
     error = PulseColors.Error,
 )
 
-private fun shapes() = Shapes(
+private val shapes = Shapes(
     extraSmall = RoundedCornerShape(PulseColors.corner.dp),
     small = RoundedCornerShape(PulseColors.corner.dp),
     medium = RoundedCornerShape(PulseColors.corner.dp),
@@ -93,6 +83,7 @@ private fun shapes() = Shapes(
 
 private val base = FontFamily.SansSerif
 private val typography = Typography(
+    displaySmall = TextStyle(fontFamily = base, fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, letterSpacing = (-0.6).sp),
     headlineLarge = TextStyle(fontFamily = base, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, letterSpacing = (-0.5).sp),
     headlineMedium = TextStyle(fontFamily = base, fontWeight = FontWeight.Bold, fontSize = 24.sp),
     titleLarge = TextStyle(fontFamily = base, fontWeight = FontWeight.Bold, fontSize = 20.sp),
@@ -104,9 +95,17 @@ private val typography = Typography(
     labelMedium = TextStyle(fontFamily = base, fontWeight = FontWeight.Medium, fontSize = 12.sp),
 )
 
-/** The app is dark-only by design. */
+/** Dark-only theme. [cover] is the palette of the playing cover; colours glide to a new one over 600 ms, only when it changes. */
 @Composable
-fun PulseTheme(content: @Composable () -> Unit) {
-    @Suppress("UNUSED_VARIABLE") val unused = isSystemInDarkTheme()
-    MaterialTheme(colorScheme = scheme(), typography = typography, shapes = shapes(), content = content)
+fun PulseTheme(cover: CoverColors = CoverColors.Default, content: @Composable () -> Unit) {
+    val spec = remember { tween<Color>(600) }
+    val baseC by animateColorAsState(cover.base, spec, label = "base")
+    val accent by animateColorAsState(cover.accent, spec, label = "accent")
+    val top by animateColorAsState(cover.bgTop, spec, label = "bgTop")
+    val bottom by animateColorAsState(cover.bgBottom, spec, label = "bgBottom")
+    val onAccent by animateColorAsState(cover.onAccent, spec, label = "onAccent")
+    val animated = remember(baseC, accent, top, bottom, onAccent) { CoverColors(baseC, accent, top, bottom, onAccent) }
+    MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes) {
+        CompositionLocalProvider(LocalCoverColors provides animated, LocalContentColor provides PulseColors.OnSurface, content = content)
+    }
 }
